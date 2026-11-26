@@ -33,11 +33,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Multi-step loading messages
   const pipelineSteps = [
-    { text: "Resolving DNS & enforcing anti-SSRF IP boundaries...", progress: "20%", node: "stepDns" },
-    { text: "Fetching webpage headers & safely checking redirects...", progress: "45%", node: "stepFetch" },
-    { text: "Extracting DOM metadata, headings, JSON-LD & readability...", progress: "70%", node: "stepParse" },
-    { text: "Querying Gemini AI for grounded recommendations...", progress: "88%", node: "stepAi" },
-    { text: "Finalizing scorecard & compiling visual audit...", progress: "98%", node: "stepReport" }
+    { text: "Connecting and verifying website reachability...", progress: "20%", node: "stepDns" },
+    { text: "Crawling page structure and checking redirects...", progress: "45%", node: "stepFetch" },
+    { text: "Extracting on-page metadata, headings and content...", progress: "70%", node: "stepParse" },
+    { text: "Generating prioritized optimization plan...", progress: "88%", node: "stepAi" },
+    { text: "Finalizing scorecard and performance report...", progress: "98%", node: "stepReport" }
   ];
 
   // Initialize Event Listeners
@@ -458,14 +458,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Disclaimer
     const disclaimerEl = document.getElementById("aiDisclaimerText");
-    disclaimerEl.textContent = ai.disclaimer || "Note: Recommendations are derived strictly from inspected HTML data.";
+    disclaimerEl.textContent = ai.disclaimer || "Recommendations are tailored based on page structure, content depth, and technical SEO signals.";
 
     // Source badge
     const badge = document.getElementById("aiSourceBadge");
     if (ai.is_ai_generated) {
-      badge.textContent = `Grounded Gemini AI (${ai.model_used || "Flash"})`;
+      badge.textContent = "AI Action Plan";
     } else {
-      badge.textContent = "Deterministic Rule-Based Intelligence";
+      badge.textContent = "Optimization Engine";
     }
   }
 

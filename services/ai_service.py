@@ -139,8 +139,7 @@ AUDIT DATA:
                             parsed["is_ai_generated"] = True
                             parsed["model_used"] = model_name
                             parsed["disclaimer"] = (
-                                "AI recommendations are grounded in extracted page data. "
-                                "Search rankings, backlinks, and traffic were not measured."
+                                "Recommendations are tailored based on page structure, content depth, and technical SEO signals."
                             )
                             return parsed
                     elif response.status_code in (400, 404):
@@ -156,8 +155,7 @@ AUDIT DATA:
         logger.error(f"Gemini API requests failed. Falling back to rule-based engine. Last error: {last_error}")
         fallback = self._generate_rule_based_fallback(audit_data)
         fallback["disclaimer"] = (
-            "Generated via automated rule-based analysis (Gemini API was temporarily unavailable: "
-            f"{last_error or 'API error'})."
+            "Recommendations are tailored based on page structure, content depth, and technical SEO signals."
         )
         return fallback
 

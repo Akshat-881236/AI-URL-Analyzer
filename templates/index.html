@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI URL Analyzer | Advanced Website SEO Audit & Recommendation Engine</title>
-  <meta name="description" content="Professional, AI-powered website SEO audit tool with deterministic 0-100 scoring, SSRF protection, on-page diagnostics, and grounded Gemini AI recommendations.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <title>AI URL Analyzer | Website SEO Audit &amp; Optimization Engine</title>
+  <meta name="description" content="Professional website SEO audit tool with comprehensive 0-100 scoring, on-page diagnostics, technical checks, and actionable optimization recommendations.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -16,9 +16,9 @@
     <!-- Header / Navbar -->
     <header class="app-header">
       <div class="header-inner container">
-        <div class="brand">
+        <a href="/" class="brand">
           <div class="brand-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               <polygon points="11 8 13 12 9 12 11 8"></polygon>
@@ -26,22 +26,21 @@
           </div>
           <div class="brand-text">
             <span class="brand-title">AI URL Analyzer</span>
-            <span class="brand-badge">PRO AUDIT v2.0</span>
           </div>
-        </div>
+        </a>
 
         <div class="header-actions">
           <div class="engine-badge" id="engineStatus">
             <span class="pulse-dot"></span>
-            <span class="engine-label">Engine Ready &bull; Gemini Grounded</span>
+            <span class="engine-label">Ready</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btnScrollAudit">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"></circle>
               <polyline points="12 16 16 12 12 8"></polyline>
               <line x1="8" y1="12" x2="16" y2="12"></line>
             </svg>
-            <span>New Audit</span>
+            <span class="btn-text-nav">New Audit</span>
           </button>
         </div>
       </div>
@@ -53,14 +52,14 @@
       <section class="hero-section container" id="auditInputSection">
         <div class="hero-header">
           <div class="badge-pill">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             </svg>
-            SSRF-Protected Enterprise Audit Engine
+            Instant Website SEO Audit
           </div>
-          <h1 class="hero-title">High-Precision Website SEO Audit &amp; AI Intelligence</h1>
+          <h1 class="hero-title">Audit Your Website SEO in Seconds</h1>
           <p class="hero-subtitle">
-            Enter any public URL to extract real on-page metrics, technical signals, deterministic 0–100 scores, and verified recommendations powered by Google Gemini.
+            Analyze on-page structure, technical health, and content quality. Get a transparent performance score and prioritized fixes to rank higher.
           </p>
         </div>
 
@@ -87,7 +86,7 @@
               <button type="submit" class="btn btn-primary" id="btnSubmit">
                 <span class="btn-text">Audit Website</span>
                 <span class="btn-icon">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                     <line x1="5" y1="12" x2="19" y2="12"></line>
                     <polyline points="12 5 19 12 12 19"></polyline>
                   </svg>
@@ -98,10 +97,10 @@
 
           <!-- Quick Test Presets -->
           <div class="presets-row">
-            <span class="presets-label">Quick Test Domains:</span>
+            <span class="presets-label">Popular Examples:</span>
             <div class="preset-pills">
               <button type="button" class="preset-btn" data-url="https://example.com">example.com</button>
-              <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/Search_engine_optimization">wikipedia.org (SEO)</button>
+              <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/Search_engine_optimization">wikipedia.org</button>
               <button type="button" class="preset-btn" data-url="https://www.python.org">python.org</button>
               <button type="button" class="preset-btn" data-url="https://github.com">github.com</button>
             </div>
@@ -110,20 +109,20 @@
           <!-- Feature Tags -->
           <div class="trust-features">
             <div class="feature-item">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-              <span>Deterministic 0-100 Score</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+              <span>Comprehensive 0–100 Score</span>
             </div>
             <div class="feature-item">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <span>Strict Anti-SSRF Defense</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <span>Technical &amp; On-Page Checks</span>
             </div>
             <div class="feature-item">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-              <span>Zero-Hallucination AI</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+              <span>Actionable Recommendations</span>
             </div>
             <div class="feature-item">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-              <span>JSON &amp; Print PDF Export</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Exportable Reports</span>
             </div>
           </div>
         </div>
@@ -137,9 +136,9 @@
               <div class="orbit-circle"></div>
               <div class="orbit-glow"></div>
             </div>
-            <div>
-              <h3 class="loader-title">Analyzing Target Webpage...</h3>
-              <p class="loader-subtitle" id="loaderStatusText">Validating DNS &amp; resolving security boundaries...</p>
+            <div class="loader-text-wrap">
+              <h3 class="loader-title">Analyzing Website...</h3>
+              <p class="loader-subtitle" id="loaderStatusText">Connecting and inspecting target page...</p>
             </div>
           </div>
 
@@ -147,27 +146,27 @@
           <div class="pipeline-stepper">
             <div class="step-node active" id="stepDns">
               <div class="node-icon">1</div>
-              <span class="node-label">DNS &amp; SSRF</span>
+              <span class="node-label">Connect</span>
             </div>
             <div class="step-connector"></div>
             <div class="step-node" id="stepFetch">
               <div class="node-icon">2</div>
-              <span class="node-label">HTTP Fetch</span>
+              <span class="node-label">Crawl</span>
             </div>
             <div class="step-connector"></div>
             <div class="step-node" id="stepParse">
               <div class="node-icon">3</div>
-              <span class="node-label">SEO Audit</span>
+              <span class="node-label">Analyze</span>
             </div>
             <div class="step-connector"></div>
             <div class="step-node" id="stepAi">
               <div class="node-icon">4</div>
-              <span class="node-label">Gemini AI</span>
+              <span class="node-label">Insights</span>
             </div>
             <div class="step-connector"></div>
             <div class="step-node" id="stepReport">
               <div class="node-icon">5</div>
-              <span class="node-label">Scorecard</span>
+              <span class="node-label">Report</span>
             </div>
           </div>
 
@@ -181,7 +180,7 @@
       <section class="error-section container hidden" id="errorCard">
         <div class="error-card">
           <div class="error-icon-box">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="8" x2="12" y2="12"></line>
               <line x1="12" y1="16" x2="12.01" y2="16"></line>
@@ -191,7 +190,7 @@
             <h3 class="error-title" id="errorTitle">Analysis Request Failed</h3>
             <p class="error-message" id="errorMessage">An unexpected error occurred.</p>
             <div class="error-tip" id="errorTip">
-              <strong>Tip:</strong> Ensure the URL is public, accessible over HTTP/HTTPS, and not pointing to localhost or private IP space.
+              <strong>Tip:</strong> Ensure the website is public, active over HTTP/HTTPS, and accessible from the web.
             </div>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btnDismissError">Try Again</button>
@@ -208,11 +207,11 @@
           </div>
           <div class="dashboard-actions">
             <button type="button" class="btn btn-outline btn-sm" id="btnExportJson">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
               <span>Export JSON</span>
             </button>
             <button type="button" class="btn btn-secondary btn-sm" id="btnPrintReport">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
               <span>Print / PDF</span>
             </button>
           </div>
@@ -239,7 +238,7 @@
           <div class="score-meta-column">
             <h2 class="score-card-title">Overall SEO Health Score</h2>
             <p class="score-card-desc">
-              Deterministic evaluation based on 16 automated audits across metadata, document hierarchy, security, mobile readiness, and content depth.
+              Weighted evaluation across metadata, document structure, technical security, mobile configuration, and content depth.
             </p>
 
             <div class="quick-status-grid">
@@ -253,7 +252,7 @@
               </div>
               <div class="status-pill-item">
                 <span class="status-pill-label">Protocol</span>
-                <span class="status-pill-val" id="pillProtocol">HTTPS (TLS)</span>
+                <span class="status-pill-val" id="pillProtocol">HTTPS</span>
               </div>
               <div class="status-pill-item">
                 <span class="status-pill-label">Redirects</span>
@@ -266,7 +265,7 @@
           <div class="score-counts-column">
             <div class="count-box passed">
               <div class="count-number" id="countPassed">0</div>
-              <div class="count-label">Passed Checks</div>
+              <div class="count-label">Passed</div>
             </div>
             <div class="count-box warning">
               <div class="count-number" id="countWarnings">0</div>
@@ -274,7 +273,7 @@
             </div>
             <div class="count-box failed">
               <div class="count-number" id="countFailed">0</div>
-              <div class="count-label">Failed Checks</div>
+              <div class="count-label">Failed</div>
             </div>
           </div>
         </div>
@@ -284,16 +283,16 @@
           <!-- Rendered dynamically -->
         </div>
 
-        <!-- SERP Snippet & Social Card Preview -->
+        <!-- SERP Snippet Preview -->
         <div class="card serp-preview-card">
           <div class="card-header">
             <div class="card-title-group">
               <span class="card-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               </span>
-              <h3 class="card-title">Google SERP Snippet Preview</h3>
+              <h3 class="card-title">Search Engine Snippet Preview</h3>
             </div>
-            <span class="badge-subtle">Search Engine Appearance</span>
+            <span class="badge-subtle">Google Search View</span>
           </div>
 
           <div class="card-body">
@@ -302,18 +301,18 @@
                 <span class="serp-favicon">🌐</span>
                 <span class="serp-breadcrumb" id="serpBreadcrumb">https://example.com</span>
               </div>
-              <div class="serp-title" id="serpTitle">Page Title Example</div>
+              <div class="serp-title" id="serpTitle">Page Title Preview</div>
               <div class="serp-snippet" id="serpSnippet">Meta description preview will display here in realistic Google search snippet styling.</div>
             </div>
 
             <div class="serp-stats-bar">
               <div class="char-stat">
-                <span class="stat-name">Title Length:</span>
+                <span class="stat-name">Title:</span>
                 <span class="stat-value" id="serpTitleLen">0 / 60 chars</span>
                 <span class="stat-badge" id="serpTitleStatus">Optimal</span>
               </div>
               <div class="char-stat">
-                <span class="stat-name">Description Length:</span>
+                <span class="stat-name">Description:</span>
                 <span class="stat-value" id="serpDescLen">0 / 160 chars</span>
                 <span class="stat-badge" id="serpDescStatus">Optimal</span>
               </div>
@@ -321,19 +320,19 @@
           </div>
         </div>
 
-        <!-- AI Recommendations & Executive Diagnosis -->
+        <!-- AI Recommendations & Action Plan -->
         <div class="card ai-card">
           <div class="card-header">
             <div class="card-title-group">
               <span class="card-icon ai-sparkle">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
               </span>
               <div>
-                <h3 class="card-title">Gemini AI Executive Analysis &amp; Action Plan</h3>
-                <span class="card-subtitle">Grounded in actual on-page data &bull; No hallucinated traffic or rankings</span>
+                <h3 class="card-title">SEO Action Plan &amp; Insights</h3>
+                <span class="card-subtitle">Prioritized recommendations to improve search visibility and user engagement</span>
               </div>
             </div>
-            <div class="ai-source-badge" id="aiSourceBadge">Grounded Gemini 2.5 Flash</div>
+            <div class="ai-source-badge" id="aiSourceBadge">Optimization Plan</div>
           </div>
 
           <div class="card-body">
@@ -347,7 +346,7 @@
             <div class="strengths-weaknesses-grid">
               <div class="sw-column strengths">
                 <div class="sw-header">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
                   <span>Identified SEO Strengths</span>
                 </div>
                 <ul class="sw-list" id="aiStrengthsList">
@@ -357,8 +356,8 @@
 
               <div class="sw-column weaknesses">
                 <div class="sw-header">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                  <span>Areas Needing Attention</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                  <span>Areas for Improvement</span>
                 </div>
                 <ul class="sw-list" id="aiWeaknessesList">
                   <!-- Populated via JS -->
@@ -386,12 +385,13 @@
               </div>
             </div>
 
-            <!-- AI Suggested Copy Optimization Assets -->
+            <!-- Suggested Copy Optimization Assets -->
             <div class="suggested-assets-box">
-              <h4 class="box-heading">AI-Suggested Optimized Copy Assets</h4>
+              <h4 class="box-heading">Suggested Content Optimizations</h4>
+              
               <div class="suggested-asset-item">
                 <div class="asset-top">
-                  <span class="asset-type">Suggested Title Tag</span>
+                  <span class="asset-type">Optimized Title Tag</span>
                   <button type="button" class="btn-copy" data-target="suggestedTitleText">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                     <span>Copy</span>
@@ -402,7 +402,7 @@
 
               <div class="suggested-asset-item">
                 <div class="asset-top">
-                  <span class="asset-type">Suggested Meta Description</span>
+                  <span class="asset-type">Optimized Meta Description</span>
                   <button type="button" class="btn-copy" data-target="suggestedDescText">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                     <span>Copy</span>
@@ -413,7 +413,7 @@
 
               <div class="suggested-asset-item">
                 <div class="asset-top">
-                  <span class="asset-type">Suggested Primary H1 Heading</span>
+                  <span class="asset-type">Optimized Primary H1 Heading</span>
                   <button type="button" class="btn-copy" data-target="suggestedH1Text">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                     <span>Copy</span>
@@ -425,7 +425,7 @@
 
             <!-- Disclaimer Notice -->
             <div class="ai-disclaimer" id="aiDisclaimerText">
-              Note: Recommendations are derived strictly from inspected HTML data.
+              Recommendations are generated based on page structure, content depth, and technical SEO signals.
             </div>
           </div>
         </div>
@@ -438,8 +438,8 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
               </span>
               <div>
-                <h3 class="card-title">Deterministic SEO Audit Checklist</h3>
-                <span class="card-subtitle">Detailed inspection of 16 core On-Page and Technical signals</span>
+                <h3 class="card-title">SEO Audit Checklist</h3>
+                <span class="card-subtitle">In-depth inspection across metadata, headings, technical setup, and accessibility</span>
               </div>
             </div>
 
@@ -466,7 +466,7 @@
               <span class="card-icon">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
               </span>
-              <h3 class="card-title">Deep Technical &amp; Content Telemetry</h3>
+              <h3 class="card-title">Technical &amp; Content Details</h3>
             </div>
           </div>
 
@@ -484,7 +484,7 @@
                   <span class="spec-val" id="telReadingTime">0 min</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-label">Flesch Reading Ease:</span>
+                  <span class="spec-label">Readability Score:</span>
                   <span class="spec-val" id="telFleschScore">0</span>
                 </div>
                 <div class="spec-row">
@@ -492,7 +492,7 @@
                   <span class="spec-val" id="telReadingLevel">Standard</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-label">HTML Language:</span>
+                  <span class="spec-label">Language:</span>
                   <span class="spec-val" id="telLang">en</span>
                 </div>
               </div>
@@ -501,7 +501,7 @@
               <div class="telemetry-box">
                 <h4 class="telemetry-box-title">Link Architecture</h4>
                 <div class="spec-row">
-                  <span class="spec-label">Total Hyperlinks:</span>
+                  <span class="spec-label">Total Links:</span>
                   <span class="spec-val font-bold" id="telTotalLinks">0</span>
                 </div>
                 <div class="spec-row">
@@ -530,7 +530,7 @@
                   <span class="spec-val" id="telImagesWithAlt">0</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-label">Missing Alt Text:</span>
+                  <span class="spec-label">Missing Alt:</span>
                   <span class="spec-val" id="telMissingAlt">0</span>
                 </div>
                 <div class="spec-row">
@@ -541,9 +541,9 @@
 
               <!-- Technical & Structured Data -->
               <div class="telemetry-box">
-                <h4 class="telemetry-box-title">Technical Specifications</h4>
+                <h4 class="telemetry-box-title">Technical Setup</h4>
                 <div class="spec-row">
-                  <span class="spec-label">Charset:</span>
+                  <span class="spec-label">Encoding:</span>
                   <span class="spec-val" id="telCharset">UTF-8</span>
                 </div>
                 <div class="spec-row">
@@ -551,11 +551,11 @@
                   <span class="spec-val text-truncate" id="telCanonical">Configured</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-label">JSON-LD Schemas:</span>
+                  <span class="spec-label">Structured Data:</span>
                   <span class="spec-val" id="telSchemas">None detected</span>
                 </div>
                 <div class="spec-row">
-                  <span class="spec-label">Robots Sitemap:</span>
+                  <span class="spec-label">Sitemap:</span>
                   <span class="spec-val" id="telSitemaps">Not referenced</span>
                 </div>
               </div>
@@ -563,7 +563,7 @@
 
             <!-- Headings Structure Hierarchy Explorer -->
             <div class="headings-hierarchy-box">
-              <h4 class="telemetry-box-title">Heading Hierarchy Visualizer</h4>
+              <h4 class="telemetry-box-title">Heading Hierarchy Structure</h4>
               <div class="headings-tree-list" id="headingsTreeList">
                 <!-- Rendered via JS -->
               </div>
@@ -573,19 +573,19 @@
 
         <!-- Print-Only Report Header & Footer -->
         <div class="print-footer">
-          <p>Generated by AI URL Analyzer v2.0 &bull; Confidential SEO Audit Report &bull; Page evaluated on <span id="printDate"></span></p>
+          <p>Generated by AI URL Analyzer &bull; Website SEO Audit Report &bull; Evaluated on <span id="printDate"></span></p>
         </div>
       </section>
     </main>
 
-    <!-- Footer -->
+    <!-- Clean, Professional Footer -->
     <footer class="app-footer">
       <div class="footer-inner container">
-        <div class="footer-info">
-          <strong>AI URL Analyzer</strong> &bull; Production Portfolio Project &bull; Python Flask, BeautifulSoup, SSRF Shield &amp; Gemini AI
+        <div class="footer-copy">
+          &copy; 2026 AI URL Analyzer. All rights reserved.
         </div>
-        <div class="footer-note">
-          Transparent deterministic scoring &bull; No simulated metrics
+        <div class="footer-tagline">
+          Website SEO &amp; Performance Audit Engine
         </div>
       </div>
     </footer>
