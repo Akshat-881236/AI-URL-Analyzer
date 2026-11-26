@@ -1,0 +1,151 @@
+import json
+from unittest.mock import patch
+import pytest
+from app import create_app
+from config import TestingConfig
+from services.ai_service import AIService
+from services.report_service import ReportService
+from services.url_fetcher import SSRFError, URLValidationError
+
+
+@pytest.fixture
+def client():
+    app = create_app(TestingConfig)
+    with app.test_client() as test_client:
+        yield test_client
+
+
+def test_health_endpoint(client):
+    """Test health check route."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["status"] == "healthy"
+    assert data["service"] == "AI-URL-Analyzer"
+
+
+def test_home_page_renders(client):
+    """Test dashboard homepage rendering."""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"AI URL Analyzer" in response.data
+    assert b"Audit Website" in response.data
+
+
+def test_security_headers_present(client):
+    """Ensure essential security headers are delivered on responses."""
+    response = client.get("/")
+    assert response.headers.get("X-Content-Type-Options") == "nosniff"
+    assert response.headers.get("X-Frame-Options") == "DENY"
+    assert response.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+    assert "Content-Security-Policy" in response.headers
+
+
+def test_analyze_missing_url(client):
+    """Test validation error when URL is missing from request."""
+    response = client.post("/analyze", json={})
+    assert response.status_code == 400
+    data = response.get_json()
+    assert "error" in data
+    assert data["error_type"] == "MissingURL"
+
+
+def test_analyze_ssrf_blocked(client):
+    """Ensure private IPs trigger 403 Forbidden with SSRF error type."""
+    response = client.post("/analyze", json={"url": "http://127.0.0.1:8000"})
+    assert response.status_code == 403
+    data = response.get_json()
+    assert data["error_type"] == "SSRFError"
+
+
+@patch("app.SafeURLFetcher.fetch")
+def test_analyze_successful_mocked(mock_fetch, client):
+    """Test successful audit pipeline with mocked HTML fetch."""
+    mock_fetch.return_value = {
+        "submitted_url": "https://example.com",
+        "final_url": "https://example.com/",
+        "status_code": 200,
+        "response_time_ms": 140.2,
+        "content_type": "text/html; charset=UTF-8",
+        "html_content": """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Example Domain - Official Production Verification Page</title>
+  <meta name="description" content="This domain is for use in illustrative examples in documents. You may use this domain in literature without prior coordination.">
+  <link rel="canonical" href="https://example.com/">
+</head>
+<body>
+  <h1>Example Domain</h1>
+  <h2>Overview & Information</h2>
+  <p>This domain is established to be used for illustrative examples in documents. You may use this domain in examples without prior coordination or asking for permission.</p>
+  <img src="https://example.com/logo.png" alt="Example Logo">
+  <a href="https://www.iana.org/domains/example">More information...</a>
+</body>
+</html>""",
+        "content_length": 800,
+        "headers": {"Content-Type": "text/html"},
+        "redirect_chain": [],
+        "is_https": True,
+        "sitemaps": []
+    }
+
+    response = client.post("/analyze", json={"url": "https://example.com"})
+    assert response.status_code == 200
+
+    data = response.get_json()
+    assert "summary" in data
+    assert "metadata" in data
+    assert "headings" in data
+    assert "technical" in data
+    assert "category_scores" in data
+    assert "ai_recommendations" in data
+    assert "checks" in data
+
+    assert data["summary"]["overall_score"] > 70
+    assert data["metadata"]["title_length"] > 30
+
+
+def test_ai_service_fallback():
+    """Ensure AI service generates grounded rule-based recommendations when key is absent."""
+    ai = AIService(api_key="")
+    sample_audit = {
+        "summary": {"final_url": "https://example.com", "is_https": True, "overall_score": 80},
+        "metadata": {"title": "Test Title", "description": ""},
+        "headings": {"h1_list": ["Main Heading"]},
+        "images": {"missing_alt_count": 0},
+        "content_and_links": {"word_count": 400},
+        "checks": []
+    }
+    recs = ai.generate_recommendations(sample_audit)
+    assert recs["is_ai_generated"] is False
+    assert len(recs["seo_strengths"]) > 0
+    assert len(recs["prioritized_recommendations"]) > 0
+    assert "suggested_title_tag" in recs
+
+
+def test_export_json_endpoint(client):
+    """Test exporting structured audit as downloadable JSON."""
+    mock_audit = {
+        "summary": {
+            "final_url": "https://example.com/test",
+            "overall_score": 88
+        },
+        "metadata": {"title": "Test"},
+        "headings": {"h1_count": 1, "h1_list": ["Title"]},
+        "technical": {"has_mobile_viewport": True},
+        "images": {"total_images": 1, "missing_alt_count": 0},
+        "content_and_links": {"word_count": 350},
+        "category_scores": {},
+        "checks": [],
+        "ai_recommendations": {}
+    }
+
+    response = client.post("/api/export/json", json=mock_audit)
+    assert response.status_code == 200
+    assert response.headers.get("Content-Type") == "application/json"
+    assert "attachment" in response.headers.get("Content-Disposition", "")
+    exported = response.get_json()
+    assert "report_metadata" in exported
+    assert exported["report_metadata"]["version"] == ReportService.VERSION

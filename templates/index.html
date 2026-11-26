@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI URL Analyzer | Advanced Website SEO Audit & Recommendation Engine</title>
+  <meta name="description" content="Professional, AI-powered website SEO audit tool with deterministic 0-100 scoring, SSRF protection, on-page diagnostics, and grounded Gemini AI recommendations.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <!-- App Shell -->
+  <div class="app-layout">
+    <!-- Header / Navbar -->
+    <header class="app-header">
+      <div class="header-inner container">
+        <div class="brand">
+          <div class="brand-icon">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <polygon points="11 8 13 12 9 12 11 8"></polygon>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">AI URL Analyzer</span>
+            <span class="brand-badge">PRO AUDIT v2.0</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <div class="engine-badge" id="engineStatus">
+            <span class="pulse-dot"></span>
+            <span class="engine-label">Engine Ready &bull; Gemini Grounded</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnScrollAudit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 16 16 12 12 8"></polyline>
+              <line x1="8" y1="12" x2="16" y2="12"></line>
+            </svg>
+            <span>New Audit</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Hero / Input Section -->
+      <section class="hero-section container" id="auditInputSection">
+        <div class="hero-header">
+          <div class="badge-pill">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            SSRF-Protected Enterprise Audit Engine
+          </div>
+          <h1 class="hero-title">High-Precision Website SEO Audit &amp; AI Intelligence</h1>
+          <p class="hero-subtitle">
+            Enter any public URL to extract real on-page metrics, technical signals, deterministic 0–100 scores, and verified recommendations powered by Google Gemini.
+          </p>
+        </div>
+
+        <!-- URL Input Card -->
+        <div class="search-card">
+          <form id="analyzeForm" class="search-form">
+            <div class="input-wrapper">
+              <span class="input-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="2" y1="12" x2="22" y2="12"></line>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                </svg>
+              </span>
+              <input 
+                type="text" 
+                id="urlInput" 
+                class="search-input" 
+                placeholder="https://example.com or domain name..."
+                required
+                autocomplete="off"
+                spellcheck="false"
+              >
+              <button type="submit" class="btn btn-primary" id="btnSubmit">
+                <span class="btn-text">Audit Website</span>
+                <span class="btn-icon">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                    <polyline points="12 5 19 12 12 19"></polyline>
+                  </svg>
+                </span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Quick Test Presets -->
+          <div class="presets-row">
+            <span class="presets-label">Quick Test Domains:</span>
+            <div class="preset-pills">
+              <button type="button" class="preset-btn" data-url="https://example.com">example.com</button>
+              <button type="button" class="preset-btn" data-url="https://en.wikipedia.org/wiki/Search_engine_optimization">wikipedia.org (SEO)</button>
+              <button type="button" class="preset-btn" data-url="https://www.python.org">python.org</button>
+              <button type="button" class="preset-btn" data-url="https://github.com">github.com</button>
+            </div>
+          </div>
+
+          <!-- Feature Tags -->
+          <div class="trust-features">
+            <div class="feature-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+              <span>Deterministic 0-100 Score</span>
+            </div>
+            <div class="feature-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <span>Strict Anti-SSRF Defense</span>
+            </div>
+            <div class="feature-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
+              <span>Zero-Hallucination AI</span>
+            </div>
+            <div class="feature-item">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>JSON &amp; Print PDF Export</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Analysis Progress Loader -->
+      <section class="loader-section container hidden" id="analysisLoader">
+        <div class="loader-card">
+          <div class="loader-header">
+            <div class="spinner-orbit">
+              <div class="orbit-circle"></div>
+              <div class="orbit-glow"></div>
+            </div>
+            <div>
+              <h3 class="loader-title">Analyzing Target Webpage...</h3>
+              <p class="loader-subtitle" id="loaderStatusText">Validating DNS &amp; resolving security boundaries...</p>
+            </div>
+          </div>
+
+          <!-- Stepper Pipeline -->
+          <div class="pipeline-stepper">
+            <div class="step-node active" id="stepDns">
+              <div class="node-icon">1</div>
+              <span class="node-label">DNS &amp; SSRF</span>
+            </div>
+            <div class="step-connector"></div>
+            <div class="step-node" id="stepFetch">
+              <div class="node-icon">2</div>
+              <span class="node-label">HTTP Fetch</span>
+            </div>
+            <div class="step-connector"></div>
+            <div class="step-node" id="stepParse">
+              <div class="node-icon">3</div>
+              <span class="node-label">SEO Audit</span>
+            </div>
+            <div class="step-connector"></div>
+            <div class="step-node" id="stepAi">
+              <div class="node-icon">4</div>
+              <span class="node-label">Gemini AI</span>
+            </div>
+            <div class="step-connector"></div>
+            <div class="step-node" id="stepReport">
+              <div class="node-icon">5</div>
+              <span class="node-label">Scorecard</span>
+            </div>
+          </div>
+
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" id="progressBarFill" style="width: 25%;"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Error State Card -->
+      <section class="error-section container hidden" id="errorCard">
+        <div class="error-card">
+          <div class="error-icon-box">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+          </div>
+          <div class="error-content">
+            <h3 class="error-title" id="errorTitle">Analysis Request Failed</h3>
+            <p class="error-message" id="errorMessage">An unexpected error occurred.</p>
+            <div class="error-tip" id="errorTip">
+              <strong>Tip:</strong> Ensure the URL is public, accessible over HTTP/HTTPS, and not pointing to localhost or private IP space.
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDismissError">Try Again</button>
+        </div>
+      </section>
+
+      <!-- Dashboard Results (Populated via JS) -->
+      <section class="results-dashboard container hidden" id="resultsDashboard">
+        <!-- Dashboard Top Action Bar -->
+        <div class="dashboard-bar">
+          <div class="dashboard-target">
+            <div class="target-host" id="targetHostBadge">example.com</div>
+            <div class="target-url" id="targetFullUrl">https://example.com/</div>
+          </div>
+          <div class="dashboard-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btnExportJson">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Export JSON</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnPrintReport">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+              <span>Print / PDF</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Score Hero Card -->
+        <div class="score-hero-card">
+          <!-- Left: Score Dial -->
+          <div class="score-dial-column">
+            <div class="gauge-container">
+              <svg class="gauge-svg" viewBox="0 0 140 140">
+                <circle class="gauge-bg" cx="70" cy="70" r="58"></circle>
+                <circle class="gauge-fill" id="scoreGaugeFill" cx="70" cy="70" r="58"></circle>
+              </svg>
+              <div class="gauge-center">
+                <span class="gauge-number" id="overallScoreNumber">0</span>
+                <span class="gauge-total">/ 100</span>
+              </div>
+            </div>
+            <div class="grade-badge" id="scoreGradeBadge">Grade: A</div>
+          </div>
+
+          <!-- Center: Meta Specs & Status -->
+          <div class="score-meta-column">
+            <h2 class="score-card-title">Overall SEO Health Score</h2>
+            <p class="score-card-desc">
+              Deterministic evaluation based on 16 automated audits across metadata, document hierarchy, security, mobile readiness, and content depth.
+            </p>
+
+            <div class="quick-status-grid">
+              <div class="status-pill-item">
+                <span class="status-pill-label">HTTP Status</span>
+                <span class="status-pill-val" id="pillHttpStatus">200 OK</span>
+              </div>
+              <div class="status-pill-item">
+                <span class="status-pill-label">Response Time</span>
+                <span class="status-pill-val" id="pillResponseTime">120 ms</span>
+              </div>
+              <div class="status-pill-item">
+                <span class="status-pill-label">Protocol</span>
+                <span class="status-pill-val" id="pillProtocol">HTTPS (TLS)</span>
+              </div>
+              <div class="status-pill-item">
+                <span class="status-pill-label">Redirects</span>
+                <span class="status-pill-val" id="pillRedirects">0 redirects</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Audit Counts Summary -->
+          <div class="score-counts-column">
+            <div class="count-box passed">
+              <div class="count-number" id="countPassed">0</div>
+              <div class="count-label">Passed Checks</div>
+            </div>
+            <div class="count-box warning">
+              <div class="count-number" id="countWarnings">0</div>
+              <div class="count-label">Warnings</div>
+            </div>
+            <div class="count-box failed">
+              <div class="count-number" id="countFailed">0</div>
+              <div class="count-label">Failed Checks</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5 Category Scores Grid -->
+        <div class="category-cards-grid" id="categoryCardsGrid">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <!-- SERP Snippet & Social Card Preview -->
+        <div class="card serp-preview-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+              </span>
+              <h3 class="card-title">Google SERP Snippet Preview</h3>
+            </div>
+            <span class="badge-subtle">Search Engine Appearance</span>
+          </div>
+
+          <div class="card-body">
+            <div class="google-serp-box">
+              <div class="serp-url-row">
+                <span class="serp-favicon">🌐</span>
+                <span class="serp-breadcrumb" id="serpBreadcrumb">https://example.com</span>
+              </div>
+              <div class="serp-title" id="serpTitle">Page Title Example</div>
+              <div class="serp-snippet" id="serpSnippet">Meta description preview will display here in realistic Google search snippet styling.</div>
+            </div>
+
+            <div class="serp-stats-bar">
+              <div class="char-stat">
+                <span class="stat-name">Title Length:</span>
+                <span class="stat-value" id="serpTitleLen">0 / 60 chars</span>
+                <span class="stat-badge" id="serpTitleStatus">Optimal</span>
+              </div>
+              <div class="char-stat">
+                <span class="stat-name">Description Length:</span>
+                <span class="stat-value" id="serpDescLen">0 / 160 chars</span>
+                <span class="stat-badge" id="serpDescStatus">Optimal</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- AI Recommendations & Executive Diagnosis -->
+        <div class="card ai-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon ai-sparkle">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Gemini AI Executive Analysis &amp; Action Plan</h3>
+                <span class="card-subtitle">Grounded in actual on-page data &bull; No hallucinated traffic or rankings</span>
+              </div>
+            </div>
+            <div class="ai-source-badge" id="aiSourceBadge">Grounded Gemini 2.5 Flash</div>
+          </div>
+
+          <div class="card-body">
+            <!-- Executive Summary -->
+            <div class="ai-summary-box">
+              <h4 class="box-heading">Executive Summary</h4>
+              <p class="ai-summary-text" id="aiSummaryText">Generating analysis summary...</p>
+            </div>
+
+            <!-- Strengths & Weaknesses 2-Column Grid -->
+            <div class="strengths-weaknesses-grid">
+              <div class="sw-column strengths">
+                <div class="sw-header">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  <span>Identified SEO Strengths</span>
+                </div>
+                <ul class="sw-list" id="aiStrengthsList">
+                  <!-- Populated via JS -->
+                </ul>
+              </div>
+
+              <div class="sw-column weaknesses">
+                <div class="sw-header">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                  <span>Areas Needing Attention</span>
+                </div>
+                <ul class="sw-list" id="aiWeaknessesList">
+                  <!-- Populated via JS -->
+                </ul>
+              </div>
+            </div>
+
+            <!-- Prioritized Action Items -->
+            <div class="action-items-section">
+              <h4 class="box-heading">Prioritized Action Items</h4>
+              <div class="action-cards-list" id="aiActionCardsList">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+
+            <!-- Quick Fixes & Strategic Improvements -->
+            <div class="quick-fixes-grid">
+              <div class="sub-plan-box">
+                <h5 class="sub-plan-title">⚡ Quick Wins (Immediate Fixes)</h5>
+                <ul class="sub-plan-list" id="aiQuickWinsList"></ul>
+              </div>
+              <div class="sub-plan-box">
+                <h5 class="sub-plan-title">🎯 Long-Term Strategy</h5>
+                <ul class="sub-plan-list" id="aiLongTermList"></ul>
+              </div>
+            </div>
+
+            <!-- AI Suggested Copy Optimization Assets -->
+            <div class="suggested-assets-box">
+              <h4 class="box-heading">AI-Suggested Optimized Copy Assets</h4>
+              <div class="suggested-asset-item">
+                <div class="asset-top">
+                  <span class="asset-type">Suggested Title Tag</span>
+                  <button type="button" class="btn-copy" data-target="suggestedTitleText">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <span>Copy</span>
+                  </button>
+                </div>
+                <div class="asset-value code-font" id="suggestedTitleText">Optimized Title Suggestion</div>
+              </div>
+
+              <div class="suggested-asset-item">
+                <div class="asset-top">
+                  <span class="asset-type">Suggested Meta Description</span>
+                  <button type="button" class="btn-copy" data-target="suggestedDescText">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <span>Copy</span>
+                  </button>
+                </div>
+                <div class="asset-value code-font" id="suggestedDescText">Optimized Description Suggestion</div>
+              </div>
+
+              <div class="suggested-asset-item">
+                <div class="asset-top">
+                  <span class="asset-type">Suggested Primary H1 Heading</span>
+                  <button type="button" class="btn-copy" data-target="suggestedH1Text">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                    <span>Copy</span>
+                  </button>
+                </div>
+                <div class="asset-value code-font" id="suggestedH1Text">Optimized H1 Suggestion</div>
+              </div>
+            </div>
+
+            <!-- Disclaimer Notice -->
+            <div class="ai-disclaimer" id="aiDisclaimerText">
+              Note: Recommendations are derived strictly from inspected HTML data.
+            </div>
+          </div>
+        </div>
+
+        <!-- Full Audit Checklist with Category & Status Filters -->
+        <div class="card checklist-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Deterministic SEO Audit Checklist</h3>
+                <span class="card-subtitle">Detailed inspection of 16 core On-Page and Technical signals</span>
+              </div>
+            </div>
+
+            <!-- Filter Controls -->
+            <div class="checklist-filters">
+              <button type="button" class="filter-btn active" data-filter="all">All (<span id="filterCountAll">0</span>)</button>
+              <button type="button" class="filter-btn filter-passed" data-filter="passed">Passed (<span id="filterCountPassed">0</span>)</button>
+              <button type="button" class="filter-btn filter-warning" data-filter="warning">Warnings (<span id="filterCountWarning">0</span>)</button>
+              <button type="button" class="filter-btn filter-failed" data-filter="failed">Failed (<span id="filterCountFailed">0</span>)</button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="checklist-grid" id="checklistItemsContainer">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Detailed Technical & Content Telemetry -->
+        <div class="card technical-details-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+              </span>
+              <h3 class="card-title">Deep Technical &amp; Content Telemetry</h3>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="telemetry-grid">
+              <!-- Content Readability -->
+              <div class="telemetry-box">
+                <h4 class="telemetry-box-title">Content &amp; Readability</h4>
+                <div class="spec-row">
+                  <span class="spec-label">Word Count:</span>
+                  <span class="spec-val font-bold" id="telWordCount">0 words</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Reading Time:</span>
+                  <span class="spec-val" id="telReadingTime">0 min</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Flesch Reading Ease:</span>
+                  <span class="spec-val" id="telFleschScore">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Reading Level:</span>
+                  <span class="spec-val" id="telReadingLevel">Standard</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">HTML Language:</span>
+                  <span class="spec-val" id="telLang">en</span>
+                </div>
+              </div>
+
+              <!-- Links Architecture -->
+              <div class="telemetry-box">
+                <h4 class="telemetry-box-title">Link Architecture</h4>
+                <div class="spec-row">
+                  <span class="spec-label">Total Hyperlinks:</span>
+                  <span class="spec-val font-bold" id="telTotalLinks">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Internal Links:</span>
+                  <span class="spec-val" id="telInternalLinks">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">External Links:</span>
+                  <span class="spec-val" id="telExternalLinks">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Empty Anchor Texts:</span>
+                  <span class="spec-val" id="telEmptyAnchors">0</span>
+                </div>
+              </div>
+
+              <!-- Media & Accessibility -->
+              <div class="telemetry-box">
+                <h4 class="telemetry-box-title">Images &amp; Accessibility</h4>
+                <div class="spec-row">
+                  <span class="spec-label">Total Images:</span>
+                  <span class="spec-val font-bold" id="telTotalImages">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Images with Alt:</span>
+                  <span class="spec-val" id="telImagesWithAlt">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Missing Alt Text:</span>
+                  <span class="spec-val" id="telMissingAlt">0</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Alt Coverage:</span>
+                  <span class="spec-val" id="telAltCoverage">100%</span>
+                </div>
+              </div>
+
+              <!-- Technical & Structured Data -->
+              <div class="telemetry-box">
+                <h4 class="telemetry-box-title">Technical Specifications</h4>
+                <div class="spec-row">
+                  <span class="spec-label">Charset:</span>
+                  <span class="spec-val" id="telCharset">UTF-8</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Canonical Tag:</span>
+                  <span class="spec-val text-truncate" id="telCanonical">Configured</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">JSON-LD Schemas:</span>
+                  <span class="spec-val" id="telSchemas">None detected</span>
+                </div>
+                <div class="spec-row">
+                  <span class="spec-label">Robots Sitemap:</span>
+                  <span class="spec-val" id="telSitemaps">Not referenced</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Headings Structure Hierarchy Explorer -->
+            <div class="headings-hierarchy-box">
+              <h4 class="telemetry-box-title">Heading Hierarchy Visualizer</h4>
+              <div class="headings-tree-list" id="headingsTreeList">
+                <!-- Rendered via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Print-Only Report Header & Footer -->
+        <div class="print-footer">
+          <p>Generated by AI URL Analyzer v2.0 &bull; Confidential SEO Audit Report &bull; Page evaluated on <span id="printDate"></span></p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="app-footer">
+      <div class="footer-inner container">
+        <div class="footer-info">
+          <strong>AI URL Analyzer</strong> &bull; Production Portfolio Project &bull; Python Flask, BeautifulSoup, SSRF Shield &amp; Gemini AI
+        </div>
+        <div class="footer-note">
+          Transparent deterministic scoring &bull; No simulated metrics
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-notification hidden" id="toastNotification">
+    <span id="toastMessage">Copied to clipboard!</span>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

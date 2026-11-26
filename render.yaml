@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: ai-url-analyzer
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 2 --threads 4 --timeout 120
+    envVars:
+      - key: FLASK_ENV
+        value: production
+      - key: FLASK_DEBUG
+        value: false
+      - key: GEMINI_MODEL
+        value: gemini-flash-lite-latest
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: FETCH_TIMEOUT
+        value: "20"
