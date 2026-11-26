@@ -58,9 +58,22 @@ def test_analyze_ssrf_blocked(client):
     assert data["error_type"] == "SSRFError"
 
 
+@patch("app.AIService.generate_recommendations")
 @patch("app.SafeURLFetcher.fetch")
-def test_analyze_successful_mocked(mock_fetch, client):
-    """Test successful audit pipeline with mocked HTML fetch."""
+def test_analyze_successful_mocked(mock_fetch, mock_ai, client):
+    """Test successful audit pipeline with mocked HTML fetch and AI service."""
+    mock_ai.return_value = {
+        "website_summary": "Test Summary",
+        "seo_strengths": ["Strengths"],
+        "seo_weaknesses": ["Weaknesses"],
+        "prioritized_recommendations": [],
+        "quick_fixes": [],
+        "long_term_improvements": [],
+        "suggested_title_tag": "Suggested Title",
+        "suggested_meta_description": "Suggested Desc",
+        "suggested_h1": "Suggested H1",
+        "is_ai_generated": True
+    }
     mock_fetch.return_value = {
         "submitted_url": "https://example.com",
         "final_url": "https://example.com/",
