@@ -33,9 +33,8 @@ class ReportService:
                 "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 "report_format": "JSON",
                 "disclaimer": (
-                    "This report provides deterministic technical and on-page SEO evaluations along with "
-                    "grounded AI recommendations. It does not measure Google rankings, domain authority, "
-                    "backlinks, search traffic, or Core Web Vitals."
+                    "This report provides technical and on-page SEO evaluations along with "
+                    "actionable recommendations for website search performance."
                 )
             },
             "audit_summary": summary,

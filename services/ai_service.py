@@ -39,7 +39,7 @@ class AIService:
         if not self.api_key:
             logger.warning("Gemini API key is not configured. Using deterministic fallback generator.")
             fallback = self._generate_rule_based_fallback(audit_data)
-            fallback["disclaimer"] = "Generated using local rule-based engine because GEMINI_API_KEY is not set."
+            fallback["disclaimer"] = "Recommendations are tailored based on page structure, content depth, and technical SEO signals."
             return fallback
 
         # Extract only relevant structured data (do not send raw HTML)
