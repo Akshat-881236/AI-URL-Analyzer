@@ -2,12 +2,14 @@ import logging
 import os
 import sys
 
-from flask import Flask, jsonify, make_response, render_template, request, Response
+from flask import Flask, jsonify, make_response, render_template, request, Response, send_from_directory
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 from config import Config, get_config
+from services.agentic_crawler import AgenticSiteCrawler
 from services.ai_service import AIService
+from services.environment_detector import EnvironmentDetector
 from services.report_service import ReportService
 from services.seo_analyzer import SEOAnalyzer
 from services.url_fetcher import (
@@ -110,6 +112,16 @@ def create_app(config_class=None):
         """Renders the main SEO analysis dashboard."""
         return render_template("index.html")
 
+    @app.route("/favicon.ico")
+    @app.route("/favicon.png")
+    def favicon():
+        """Serves the brand favicon."""
+        return send_from_directory(
+            os.path.join(app.root_path, "static", "img"),
+            "favicon.png",
+            mimetype="image/png"
+        )
+
     @app.route("/health", methods=["GET"])
     def health():
         """Simple health check endpoint."""
@@ -120,16 +132,24 @@ def create_app(config_class=None):
             "gemini_configured": bool(app.config.get("GEMINI_API_KEY"))
         }), 200
 
+    @app.route("/api/environment", methods=["GET"])
+    def get_environment():
+        """Returns client and server runtime environment telemetry."""
+        profile = EnvironmentDetector.detect(request)
+        return jsonify(profile.to_dict()), 200
+
     @app.route("/analyze", methods=["POST"])
     @limiter.limit(lambda: f"{app.config.get('RATE_LIMIT_PER_MINUTE', 20)} per minute")
     def analyze():
         """
         Main website audit API endpoint.
         Validates URL, fetches HTML securely, extracts SEO metrics, and runs Gemini AI.
+        Supports standard single-page audit and deep multi-page agentic exploration.
         """
         try:
             data = request.get_json(silent=True) or {}
             target_url = data.get("url", "").strip()
+            crawl_mode = data.get("crawl_mode", "standard").strip().lower()
 
             if not target_url:
                 return jsonify({
@@ -137,18 +157,30 @@ def create_app(config_class=None):
                     "error_type": "MissingURL"
                 }), 400
 
-            logger.info(f"Initiating audit for: {target_url}")
+            logger.info(f"Initiating audit for: {target_url} (Mode: {crawl_mode})")
 
-            # 1. Fetch webpage securely
+            # 1. Fetch root webpage securely
             fetch_result = url_fetcher.fetch(target_url)
 
             # 2. Extract technical & on-page SEO metrics
             analyzer = SEOAnalyzer(fetch_result)
             audit_result = analyzer.analyze()
 
-            # 3. Generate grounded AI recommendations
+            # 3. Optional Deep Agentic Crawl for multi-page architecture understanding
+            if crawl_mode == "deep":
+                logger.info(f"Executing Deep Agentic Crawl for {fetch_result['final_url']}")
+                crawler = AgenticSiteCrawler(url_fetcher, max_subpages_to_explore=3)
+                site_arch = crawler.explore(fetch_result["final_url"], fetch_result.get("html_content", ""))
+                audit_result["site_architecture"] = site_arch.to_dict()
+            else:
+                audit_result["site_architecture"] = None
+
+            # 4. Generate grounded AI recommendations
             ai_recommendations = ai_service.generate_recommendations(audit_result)
             audit_result["ai_recommendations"] = ai_recommendations
+
+            # 5. Attach Client & Server Environment Telemetry
+            audit_result["environment"] = EnvironmentDetector.detect(request).to_dict()
 
             # Remove raw HTML string from client payload to conserve bandwidth
             audit_result.pop("html_content", None)

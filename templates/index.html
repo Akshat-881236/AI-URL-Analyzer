@@ -9,7 +9,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
-  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/img/favicon.png">
+  <link rel="apple-touch-icon" href="/static/img/favicon.png">
+  <link rel="shortcut icon" href="/static/img/favicon.png">
 </head>
 <body>
   <!-- App Shell -->
@@ -94,6 +97,25 @@
                 </span>
               </button>
             </div>
+
+            <!-- Audit Engine Mode Selection -->
+            <div class="audit-mode-selector">
+              <span class="mode-label">Engine Mode:</span>
+              <div class="mode-options" id="crawlModeGroup">
+                <label class="mode-option active" id="modeStandardLabel">
+                  <input type="radio" name="crawlMode" value="standard" checked>
+                  <span class="mode-icon">⚡</span>
+                  <span class="mode-title">Standard Audit</span>
+                  <span class="mode-time">~3–5s</span>
+                </label>
+                <label class="mode-option" id="modeDeepLabel">
+                  <input type="radio" name="crawlMode" value="deep">
+                  <span class="mode-icon">🤖</span>
+                  <span class="mode-title">Deep Agentic Crawl</span>
+                  <span class="mode-time">~30–45s</span>
+                </label>
+              </div>
+            </div>
           </form>
 
           <!-- Quick Test Presets -->
@@ -173,6 +195,21 @@
 
           <div class="progress-bar-wrap">
             <div class="progress-bar-fill" id="progressBarFill" style="width: 25%;"></div>
+          </div>
+
+          <!-- Agentic Bot Live Terminal (Active in Deep Crawl Mode) -->
+          <div class="agentic-terminal-box hidden" id="agenticTerminalBox">
+            <div class="terminal-header">
+              <div class="terminal-dots">
+                <span class="t-dot red"></span>
+                <span class="t-dot yellow"></span>
+                <span class="t-dot green"></span>
+              </div>
+              <span class="terminal-title">AGENTIC ENGINE TERMINAL &bull; LIVE MULTI-PAGE SCAN</span>
+            </div>
+            <div class="terminal-body" id="agenticTerminalBody">
+              <!-- Live step logs inserted by JS -->
+            </div>
           </div>
         </div>
       </section>
@@ -343,6 +380,24 @@
               <p class="ai-summary-text" id="aiSummaryText">Generating analysis summary...</p>
             </div>
 
+            <!-- Comprehensive Site & Architectural Overview -->
+            <div class="ai-overview-box">
+              <h4 class="box-heading">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                Detailed Page &amp; Architectural Overview
+              </h4>
+              <div class="ai-overview-body" id="aiDetailedOverviewText">
+                <!-- Populated via JS -->
+              </div>
+              <div class="ai-rendering-verdict-box">
+                <span class="verdict-label">Rendering Architecture Verdict:</span>
+                <span class="verdict-text" id="aiRenderingVerdict">Evaluating runtime content pipeline...</span>
+              </div>
+            </div>
+
             <!-- Strengths & Weaknesses 2-Column Grid -->
             <div class="strengths-weaknesses-grid">
               <div class="sw-column strengths">
@@ -460,6 +515,94 @@
           </div>
         </div>
 
+        <!-- Full-Stack Runtime Rendering & Hydration Diagnostics -->
+        <div class="card runtime-card" id="runtimeCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon runtime-chip">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Full-Stack Runtime Content Rendering &amp; Hydration</h3>
+                <span class="card-subtitle">Server-Side Rendering (SSR), Client-Side Hydration (CSR/SPA), and Bot Crawlability</span>
+              </div>
+            </div>
+            <span class="badge-subtle" id="runtimeVerdictBadge">Optimal SSR</span>
+          </div>
+
+          <div class="card-body">
+            <div class="runtime-specs-grid">
+              <div class="runtime-spec-item">
+                <span class="r-label">Detected Framework</span>
+                <span class="r-val" id="rFramework">Analyzing...</span>
+              </div>
+              <div class="runtime-spec-item">
+                <span class="r-label">Rendering Architecture</span>
+                <span class="r-val" id="rStrategy">Analyzing...</span>
+              </div>
+              <div class="runtime-spec-item">
+                <span class="r-label">Search Crawlability</span>
+                <span class="r-val" id="rCrawlability">Analyzing...</span>
+              </div>
+              <div class="runtime-spec-item">
+                <span class="r-label">Hydration Payload</span>
+                <span class="r-val" id="rHydration">Analyzing...</span>
+              </div>
+            </div>
+
+            <div class="runtime-scripts-bar">
+              <div class="script-stat">
+                <span class="s-name">Total Scripts:</span>
+                <span class="s-val" id="rTotalScripts">0</span>
+              </div>
+              <div class="script-stat">
+                <span class="s-name">External Bundles:</span>
+                <span class="s-val" id="rExternalScripts">0</span>
+              </div>
+              <div class="script-stat">
+                <span class="s-name">Non-Blocking (Async/Defer):</span>
+                <span class="s-val" id="rNonBlockingScripts">0</span>
+              </div>
+              <div class="script-stat">
+                <span class="s-name">Render-Blocking:</span>
+                <span class="s-val" id="rBlockingScripts">0</span>
+              </div>
+            </div>
+
+            <div class="runtime-insights-box">
+              <h5 class="box-subheading">Runtime Insights &amp; Search Engine Accessibility</h5>
+              <ul class="runtime-insights-list" id="runtimeInsightsList">
+                <!-- Populated via JS -->
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Deep Agentic Exploration & Architecture Card (Populated in Deep Crawl Mode) -->
+        <div class="card agentic-arch-card hidden" id="agenticArchCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon agentic-bot-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Agentic Multi-Page Exploration &amp; Architecture</h3>
+                <span class="card-subtitle">Autonomous discovery and architectural inspection of key internal pathways</span>
+              </div>
+            </div>
+            <span class="badge-subtle" id="agenticLinksDiscoveredBadge">0 Links Discovered</span>
+          </div>
+
+          <div class="card-body">
+            <p class="agentic-card-desc">
+              The agentic bot traversed key internal pathways to evaluate full-site depth, topical clustering, and navigational hierarchy:
+            </p>
+            <div class="agentic-routes-list" id="agenticRoutesList">
+              <!-- Populated via JS -->
+            </div>
+          </div>
+        </div>
+
         <!-- Detailed Technical & Content Telemetry -->
         <div class="card technical-details-card">
           <div class="card-header">
@@ -564,9 +707,55 @@
 
             <!-- Headings Structure Hierarchy Explorer -->
             <div class="headings-hierarchy-box">
-              <h4 class="telemetry-box-title">Heading Hierarchy Structure</h4>
+              <div class="headings-hierarchy-header">
+                <h4 class="headings-hierarchy-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="21" y1="10" x2="3" y2="10"></line>
+                    <line x1="21" y1="6" x2="3" y2="6"></line>
+                    <line x1="21" y1="14" x2="3" y2="14"></line>
+                    <line x1="21" y1="18" x2="3" y2="18"></line>
+                  </svg>
+                  Heading Hierarchy Structure
+                </h4>
+                <span class="headings-count-badge" id="headingsCountBadge">0 Headings</span>
+              </div>
               <div class="headings-tree-list" id="headingsTreeList">
                 <!-- Rendered via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Client & Server Runtime Environment Telemetry Card -->
+        <div class="card env-telemetry-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Client &amp; Server Runtime Environment Telemetry</h3>
+                <span class="card-subtitle">Enterprise client-hints inspection, browser layout engine, and cloud runtime telemetry</span>
+              </div>
+            </div>
+            <span class="badge-subtle" id="envModeBadge">Edge Telemetry</span>
+          </div>
+
+          <div class="card-body">
+            <div class="env-telemetry-grid">
+              <div class="env-col">
+                <h5 class="env-col-header">Client Browser &amp; Architecture</h5>
+                <div class="env-row"><span class="env-k">Browser Engine:</span> <span class="env-v" id="envBrowser">Detecting...</span></div>
+                <div class="env-row"><span class="env-k">Operating System:</span> <span class="env-v" id="envOs">Detecting...</span></div>
+                <div class="env-row"><span class="env-k">Device Classification:</span> <span class="env-v" id="envDevice">Detecting...</span></div>
+                <div class="env-row"><span class="env-k">W3C Client Hints:</span> <span class="env-v" id="envClientHints">Supported</span></div>
+              </div>
+              <div class="env-col">
+                <h5 class="env-col-header">Server Host &amp; Cloud Runtime</h5>
+                <div class="env-row"><span class="env-k">Runtime Engine:</span> <span class="env-v" id="envPython">Python 3.14 + Flask 3.1</span></div>
+                <div class="env-row"><span class="env-k">Hosting Architecture:</span> <span class="env-v" id="envHost">Vercel Serverless / Cloud</span></div>
+                <div class="env-row"><span class="env-k">Anti-SSRF Protection:</span> <span class="env-v text-success font-bold">Active (RFC 1918 / Cloud Metadata Pinning)</span></div>
+                <div class="env-row"><span class="env-k">AI Neural Model:</span> <span class="env-v" id="envModel">gemini-flash-lite-latest</span></div>
               </div>
             </div>
           </div>

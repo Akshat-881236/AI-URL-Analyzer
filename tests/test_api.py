@@ -162,3 +162,70 @@ def test_export_json_endpoint(client):
     exported = response.get_json()
     assert "report_metadata" in exported
     assert exported["report_metadata"]["version"] == ReportService.VERSION
+
+
+def test_favicon_routes(client):
+    """Test that favicon.ico and favicon.png are properly served with 200 OK."""
+    res_ico = client.get("/favicon.ico")
+    assert res_ico.status_code == 200
+    assert "image/png" in res_ico.headers.get("Content-Type", "")
+
+    res_png = client.get("/favicon.png")
+    assert res_png.status_code == 200
+    assert "image/png" in res_png.headers.get("Content-Type", "")
+
+
+def test_environment_telemetry_endpoint(client):
+    """Test /api/environment returns valid client and server telemetry."""
+    response = client.get("/api/environment", headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"})
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "client" in data
+    assert "server" in data
+    assert data["client"]["browser_name"] == "Google Chrome"
+    assert data["client"]["os_name"] == "Windows"
+    assert "python_version" in data["server"]
+
+
+def test_analyze_includes_runtime_and_overview(client):
+    """Test that audit returns runtime_rendering, environment, and detailed overview."""
+    mock_html = """<!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <title>Full-Stack Next.js Demo Page</title>
+      <meta name="description" content="A demonstration page built with Next.js 14 server components.">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"title":"Test"}},"page":"/","buildId":"abc123"}</script>
+    </head>
+    <body>
+      <div id="__next">
+        <h1>Next.js SEO Powerhouse</h1>
+        <p>This is a full-stack website with server-side pre-rendered content and client-side hydration capabilities.</p>
+        <a href="https://example.com/about">About Us</a>
+      </div>
+    </body>
+    </html>"""
+
+    with patch("services.url_fetcher.SafeURLFetcher.fetch") as mock_fetch:
+        mock_fetch.return_value = {
+            "html_content": mock_html,
+            "final_url": "https://example.com",
+            "submitted_url": "https://example.com",
+            "status_code": 200,
+            "is_https": True,
+            "response_time_ms": 110.0,
+            "redirect_chain": []
+        }
+
+        response = client.post("/analyze", json={"url": "https://example.com", "crawl_mode": "standard"})
+        assert response.status_code == 200
+        data = response.get_json()
+
+        assert "runtime_rendering" in data
+        assert data["runtime_rendering"]["framework"] == "Next.js (React Full-Stack)"
+        assert data["runtime_rendering"]["hydration_payload_detected"] is True
+
+        assert "environment" in data
+        assert "ai_recommendations" in data
+        assert "detailed_page_overview" in data["ai_recommendations"]
+        assert "rendering_and_architecture_verdict" in data["ai_recommendations"]

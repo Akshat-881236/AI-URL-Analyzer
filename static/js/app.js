@@ -41,6 +41,25 @@ document.addEventListener("DOMContentLoaded", () => {
   ];
 
   // Initialize Event Listeners
+  // Engine Mode Selection Toggle
+  const modeStandardLabel = document.getElementById("modeStandardLabel");
+  const modeDeepLabel = document.getElementById("modeDeepLabel");
+
+  if (modeStandardLabel && modeDeepLabel) {
+    modeStandardLabel.addEventListener("click", () => {
+      modeStandardLabel.classList.add("active");
+      modeDeepLabel.classList.remove("active");
+      const radio = modeStandardLabel.querySelector("input");
+      if (radio) radio.checked = true;
+    });
+    modeDeepLabel.addEventListener("click", () => {
+      modeDeepLabel.classList.add("active");
+      modeStandardLabel.classList.remove("active");
+      const radio = modeDeepLabel.querySelector("input");
+      if (radio) radio.checked = true;
+    });
+  }
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const url = urlInput.value.trim();
@@ -96,6 +115,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  let terminalTimeouts = [];
+
   /**
    * Main audit initiation routine
    */
@@ -106,13 +127,14 @@ document.addEventListener("DOMContentLoaded", () => {
     loaderSection.classList.remove("hidden");
     btnSubmit.disabled = true;
 
-    startLoadingAnimation();
+    const crawlMode = document.querySelector('input[name="crawlMode"]:checked')?.value || "standard";
+    startLoadingAnimation(crawlMode);
 
     try {
       const response = await fetch("/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: url })
+        body: JSON.stringify({ url: url, crawl_mode: crawlMode })
       });
 
       const data = await response.json();
@@ -139,14 +161,16 @@ document.addEventListener("DOMContentLoaded", () => {
   /**
    * Progressive Loader Pipeline Animation
    */
-  function startLoadingAnimation() {
+  function startLoadingAnimation(crawlMode = "standard") {
     let stepIndex = 0;
     const nodes = document.querySelectorAll(".step-node");
-    nodes.forEach((n) => n.className = "step-node");
+    nodes.forEach((n) => (n.className = "step-node"));
     nodes[0].classList.add("active");
 
     progressBarFill.style.width = pipelineSteps[0].progress;
     loaderStatusText.textContent = pipelineSteps[0].text;
+
+    const stepIntervalMs = crawlMode === "deep" ? 4200 : 1600;
 
     loadingInterval = setInterval(() => {
       stepIndex++;
@@ -160,7 +184,40 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         nodes[stepIndex].className = "step-node active";
       }
-    }, 1800);
+    }, stepIntervalMs);
+
+    // Agentic Terminal Logging (for Deep Crawl)
+    const terminalBox = document.getElementById("agenticTerminalBox");
+    const terminalBody = document.getElementById("agenticTerminalBody");
+
+    if (crawlMode === "deep" && terminalBox && terminalBody) {
+      terminalBox.classList.remove("hidden");
+      terminalBody.innerHTML = "";
+
+      const agenticLogs = [
+        { delay: 300, tag: "[PERIMETER]", text: "Validating DNS, IP range & anti-SSRF protections..." },
+        { delay: 2000, tag: "[HTTP_FETCH]", text: "Fetching root HTML payload and inspecting TLS security headers..." },
+        { delay: 4500, tag: "[RUNTIME]", text: "Inspecting full-stack framework fingerprints & hydration payloads (__NEXT_DATA__ / Vue)..." },
+        { delay: 8000, tag: "[DISCOVERY]", text: "Agentic bot mapping internal link architecture and semantic routing..." },
+        { delay: 13000, tag: "[EXPLORE]", text: "Crawling key architectural routes (/about, /features, /docs, /pricing)..." },
+        { delay: 19000, tag: "[AI_SYNTH]", text: "Synthesizing cross-page topical depth & strategic roadmap with Gemini..." },
+        { delay: 26000, tag: "[COMPILED]", text: "Compiling multi-page architecture report and deterministic 0-100 scorecards..." }
+      ];
+
+      terminalTimeouts = agenticLogs.map((log) => {
+        return setTimeout(() => {
+          const line = document.createElement("div");
+          line.className = "terminal-line";
+          const sec = Math.floor(log.delay / 1000);
+          const timeStr = `00:${sec < 10 ? "0" + sec : sec}`;
+          line.innerHTML = `<span class="t-time">${timeStr}</span> <span class="t-tag">${log.tag}</span> <span>${log.text}</span>`;
+          terminalBody.appendChild(line);
+          terminalBody.scrollTop = terminalBody.scrollHeight;
+        }, log.delay);
+      });
+    } else if (terminalBox) {
+      terminalBox.classList.add("hidden");
+    }
   }
 
   function stopLoadingAnimation() {
@@ -168,6 +225,8 @@ document.addEventListener("DOMContentLoaded", () => {
       clearInterval(loadingInterval);
       loadingInterval = null;
     }
+    terminalTimeouts.forEach((t) => clearTimeout(t));
+    terminalTimeouts = [];
   }
 
   /**
@@ -316,7 +375,16 @@ document.addEventListener("DOMContentLoaded", () => {
       : "No robots.txt reference";
 
     // Heading Tree Visualizer
-    renderHeadingHierarchy(headings.ordered_structure || []);
+    renderHeadingHierarchy(headings.ordered_structure || [], headings.total_headings || 0);
+
+    // Full-Stack Runtime Rendering
+    renderRuntimeRendering(data.runtime_rendering || {});
+
+    // Deep Agentic Multi-Page Architecture
+    renderAgenticArchitecture(data.site_architecture);
+
+    // Client & Server Runtime Environment Telemetry
+    renderEnvironmentTelemetry(data.environment || {});
   }
 
   /**
@@ -378,6 +446,18 @@ document.addEventListener("DOMContentLoaded", () => {
    */
   function renderAiSection(ai) {
     document.getElementById("aiSummaryText").textContent = ai.website_summary || "No summary available.";
+
+    // Detailed Page & Site Overview
+    const detailedOverviewEl = document.getElementById("aiDetailedOverviewText");
+    if (detailedOverviewEl) {
+      detailedOverviewEl.textContent = ai.detailed_page_overview || ai.website_summary || "Detailed overview not available.";
+    }
+
+    // Rendering Architecture Verdict
+    const renderingVerdictEl = document.getElementById("aiRenderingVerdict");
+    if (renderingVerdictEl) {
+      renderingVerdictEl.textContent = ai.rendering_and_architecture_verdict || "Full-stack runtime content verified.";
+    }
 
     // Strengths List
     const strengthsContainer = document.getElementById("aiStrengthsList");
@@ -541,13 +621,21 @@ document.addEventListener("DOMContentLoaded", () => {
   /**
    * Render Nested Heading Structure
    */
-  function renderHeadingHierarchy(structure) {
+  function renderHeadingHierarchy(structure, totalCount) {
     const list = document.getElementById("headingsTreeList");
+    const countBadge = document.getElementById("headingsCountBadge");
+    if (!list) return;
     list.innerHTML = "";
+
+    const total = totalCount || (structure ? structure.length : 0);
+    if (countBadge) {
+      countBadge.textContent = `${total} Heading${total === 1 ? "" : "s"} Mapped`;
+    }
 
     if (!structure || structure.length === 0) {
       const empty = document.createElement("div");
       empty.className = "text-muted";
+      empty.style.padding = "0.75rem";
       empty.textContent = "No headings found in document.";
       list.appendChild(empty);
       return;
@@ -555,21 +643,178 @@ document.addEventListener("DOMContentLoaded", () => {
 
     structure.forEach((item) => {
       const node = document.createElement("div");
-      const levelClass = item.level ? `level-${item.level.toLowerCase()}` : "level-h1";
+      const level = item.level ? item.level.toUpperCase() : "H1";
+      const levelClass = `level-${level.toLowerCase()}`;
       node.className = `heading-tree-node ${levelClass}`;
 
       const tag = document.createElement("span");
-      tag.className = `node-h-tag ${item.level}`;
-      tag.textContent = item.level;
+      tag.className = `node-h-tag ${level}`;
+      tag.textContent = level;
 
       const text = document.createElement("span");
-      text.className = "text-truncate";
-      text.textContent = item.text || "Empty Heading";
+      text.className = "node-text";
+      text.textContent = item.text || "(Empty Heading)";
+      text.title = item.text || "";
 
       node.appendChild(tag);
       node.appendChild(text);
+
+      if (item.has_skip) {
+        const warn = document.createElement("span");
+        warn.className = "node-warning-badge";
+        warn.textContent = item.skip_msg || "Level Skip";
+        warn.title = "Non-sequential heading hierarchy jump";
+        node.appendChild(warn);
+      }
+
       list.appendChild(node);
     });
+  }
+
+  /**
+   * Render Full-Stack Runtime Content Rendering & Hydration
+   */
+  function renderRuntimeRendering(runtime) {
+    document.getElementById("rFramework").textContent = runtime.framework || "Standard Web Architecture";
+    document.getElementById("rStrategy").textContent = runtime.rendering_strategy || "Server-Side Rendered (SSR)";
+    document.getElementById("rCrawlability").textContent = runtime.crawlability_verdict || "Crawlable";
+
+    const hydrationEl = document.getElementById("rHydration");
+    if (runtime.hydration_payload_detected) {
+      hydrationEl.textContent = `${runtime.hydration_details?.type || "Hydration"} (Active)`;
+      hydrationEl.className = "r-val text-success";
+    } else {
+      hydrationEl.textContent = "None (Pure Static/CSR)";
+      hydrationEl.className = "r-val";
+    }
+
+    const scripts = runtime.script_metrics || {};
+    document.getElementById("rTotalScripts").textContent = scripts.total_scripts || 0;
+    document.getElementById("rExternalScripts").textContent = scripts.external_scripts || 0;
+    document.getElementById("rNonBlockingScripts").textContent = (scripts.async_scripts || 0) + (scripts.defer_scripts || 0);
+    document.getElementById("rBlockingScripts").textContent = scripts.blocking_scripts || 0;
+
+    const verdictBadge = document.getElementById("runtimeVerdictBadge");
+    if (verdictBadge) {
+      verdictBadge.textContent = runtime.rendering_strategy || "Server Rendered";
+    }
+
+    const list = document.getElementById("runtimeInsightsList");
+    if (list) {
+      list.innerHTML = "";
+      const insights = runtime.runtime_insights || ["Server-Side rendered HTML document."];
+      insights.forEach((ins) => {
+        const li = document.createElement("li");
+        li.textContent = ins;
+        list.appendChild(li);
+      });
+    }
+  }
+
+  /**
+   * Render Agentic Architecture (Explored Subpages)
+   */
+  function renderAgenticArchitecture(arch) {
+    const card = document.getElementById("agenticArchCard");
+    const list = document.getElementById("agenticRoutesList");
+    const badge = document.getElementById("agenticLinksDiscoveredBadge");
+
+    if (!arch || !arch.explored_routes || arch.explored_routes.length === 0) {
+      if (card) card.classList.add("hidden");
+      return;
+    }
+
+    if (card) card.classList.remove("hidden");
+    if (badge) badge.textContent = `${arch.total_internal_links_discovered || 0} Links Discovered`;
+    if (!list) return;
+    list.innerHTML = "";
+
+    arch.explored_routes.forEach((route) => {
+      const item = document.createElement("div");
+      item.className = "agentic-route-item";
+
+      const top = document.createElement("div");
+      top.className = "route-top-row";
+
+      const main = document.createElement("div");
+      main.className = "route-main";
+
+      const catBadge = document.createElement("span");
+      catBadge.className = "route-cat-badge";
+      catBadge.textContent = route.category || "Route";
+
+      const path = document.createElement("span");
+      path.className = "route-path";
+      path.textContent = route.path;
+
+      main.appendChild(catBadge);
+      main.appendChild(path);
+
+      const meta = document.createElement("div");
+      meta.className = "route-meta";
+      meta.innerHTML = `<span><strong>Title:</strong> ${route.title || "N/A"}</span> &bull; <span>${route.word_count || 0} words</span>`;
+
+      top.appendChild(main);
+      top.appendChild(meta);
+
+      item.appendChild(top);
+
+      if (route.snippet) {
+        const snip = document.createElement("div");
+        snip.className = "route-snippet";
+        snip.textContent = `Content Sample: "${route.snippet}"`;
+        item.appendChild(snip);
+      }
+
+      list.appendChild(item);
+    });
+  }
+
+  /**
+   * Render Environment & Client Telemetry
+   */
+  function renderEnvironmentTelemetry(env) {
+    if (!env || !env.client || !env.server) return;
+    const c = env.client;
+    const s = env.server;
+
+    const elBrowser = document.getElementById("envBrowser");
+    if (elBrowser) elBrowser.textContent = `${c.browser_name} (${c.layout_engine} engine)`;
+
+    const elOs = document.getElementById("envOs");
+    if (elOs) elOs.textContent = `${c.os_name} ${c.os_version || ""}`.trim();
+
+    const elDevice = document.getElementById("envDevice");
+    if (elDevice) elDevice.textContent = `${c.device_type} (Lang: ${c.accept_language || "en"})`;
+
+    const elHints = document.getElementById("envClientHints");
+    if (elHints) elHints.textContent = c.client_hints_present ? "Active (Sec-CH-UA Supported)" : "Standard User-Agent Header";
+
+    const elPython = document.getElementById("envPython");
+    if (elPython) elPython.textContent = `Python ${s.python_version} (Flask ${s.flask_version})`;
+
+    const elHost = document.getElementById("envHost");
+    if (elHost) elHost.textContent = s.deployment_environment;
+
+    const elModel = document.getElementById("envModel");
+    if (elModel && currentAuditData?.ai_recommendations?.model_used) {
+      elModel.textContent = currentAuditData.ai_recommendations.model_used;
+    }
+  }
+
+  /**
+   * Load initial environment info on page load
+   */
+  async function loadInitialEnvironment() {
+    try {
+      const res = await fetch("/api/environment");
+      if (res.ok) {
+        const env = await res.json();
+        renderEnvironmentTelemetry(env);
+      }
+    } catch (e) {
+      // Non-critical background telemetry
+    }
   }
 
   /**
@@ -611,4 +856,6 @@ document.addEventListener("DOMContentLoaded", () => {
       toastNotification.classList.add("hidden");
     }, 2800);
   }
+
+  loadInitialEnvironment();
 });

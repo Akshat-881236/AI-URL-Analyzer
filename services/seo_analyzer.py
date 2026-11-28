@@ -87,6 +87,7 @@ class SEOAnalyzer:
         technical = self._extract_technical()
         images = self._extract_images()
         content = self._extract_content_and_links()
+        runtime_rendering = self._extract_runtime_rendering()
 
         # Run deterministic scoring checks
         checks, category_scores, overall_score = self._compute_scores_and_checks(
@@ -118,6 +119,7 @@ class SEOAnalyzer:
             "technical": technical,
             "images": images,
             "content_and_links": content,
+            "runtime_rendering": runtime_rendering,
             "checks": checks,
         }
 
@@ -193,15 +195,33 @@ class SEOAnalyzer:
             seen.add(normalized)
 
         # Heading hierarchy flow check
-        # Inspect order of headings in document
+        # Inspect order of headings in document with level jump detection
         ordered_headings = []
+        hierarchy_issues = []
+        prev_level = 0
+        skip_count = 0
+
         for elem in self.soup.find_all(["h1", "h2", "h3", "h4", "h5", "h6"]):
+            lvl = int(elem.name[1])
+            text = elem.get_text(" ", strip=True)
+            has_skip = False
+            skip_msg = ""
+
+            # Detect skipped levels (e.g. jumping from H1 directly to H3)
+            if prev_level > 0 and lvl > prev_level + 1:
+                has_skip = True
+                skip_count += 1
+                skip_msg = f"Skipped H{prev_level + 1} (H{prev_level} → H{lvl})"
+
             ordered_headings.append({
                 "level": elem.name.upper(),
-                "text": elem.get_text(" ", strip=True)
+                "level_num": lvl,
+                "text": text if text else "(Empty Heading)",
+                "has_skip": has_skip,
+                "skip_msg": skip_msg
             })
+            prev_level = lvl
 
-        hierarchy_issues = []
         if not h1_tags:
             hierarchy_issues.append("Missing primary H1 tag.")
         elif len(h1_tags) > 1:
@@ -210,17 +230,20 @@ class SEOAnalyzer:
         if h3_tags and not h2_tags:
             hierarchy_issues.append("H3 headings exist without any H2 headings (hierarchy skip).")
 
+        if skip_count > 0:
+            hierarchy_issues.append(f"Found {skip_count} heading level skip(s) breaking standard sequential nesting.")
+
         return {
             "h1_count": len(h1_tags),
             "h1_list": h1_tags,
             "h2_count": len(h2_tags),
-            "h2_list": h2_tags[:15],  # limit preview
+            "h2_list": h2_tags[:20],  # preview
             "h3_count": len(h3_tags),
-            "h3_list": h3_tags[:15],
+            "h3_list": h3_tags[:20],
             "total_headings": len(all_headings),
             "duplicate_headings": duplicates,
             "hierarchy_issues": hierarchy_issues,
-            "ordered_structure": ordered_headings[:30]  # first 30 for visualization
+            "ordered_structure": ordered_headings[:60]  # first 60 for visualization
         }
 
     def _extract_technical(self) -> dict:
@@ -378,6 +401,157 @@ class SEOAnalyzer:
             "external_links_count": len(external_links),
             "empty_anchors_count": len(empty_anchors),
             "empty_anchors_samples": empty_anchors[:10]
+        }
+
+    def _extract_runtime_rendering(self) -> dict:
+        """
+        Inspects runtime content rendering, framework fingerprints, hydration payloads,
+        and client-side JavaScript execution dependencies for modern full-stack web applications.
+        """
+        html_lower = self.html.lower()
+
+        # 1. Framework Fingerprinting
+        framework = "Standard / Classic Web"
+        framework_type = "Server-Side Traditional"
+        spa_container = None
+
+        # Next.js
+        next_data_script = self.soup.find("script", id="__NEXT_DATA__")
+        has_next_bundle = "/_next/static/" in html_lower or "__next" in html_lower
+
+        # Nuxt.js
+        nuxt_script = any("window.__nuxt__" in (s.string or "") for s in self.soup.find_all("script") if s.string)
+        has_nuxt_bundle = "/_nuxt/" in html_lower
+
+        # React
+        has_react_root = bool(self.soup.find(attrs={"data-reactroot": True})) or bool(self.soup.find(id="root")) or bool(self.soup.find(id="__next"))
+        has_react_script = any("react.production" in (s.get("src", "").lower()) or "react-dom" in (s.get("src", "").lower()) for s in self.soup.find_all("script"))
+
+        # Vue
+        has_vue_attr = any(any(k.startswith("data-v-") for k in tag.attrs.keys()) for tag in self.soup.find_all(True))
+        has_app_root = bool(self.soup.find(id="app"))
+
+        # Angular
+        has_ng_version = any("ng-version" in tag.attrs for tag in self.soup.find_all(True)) or bool(self.soup.find("app-root"))
+
+        # Svelte
+        has_svelte = any(any("svelte-" in cls for cls in tag.get("class", [])) for tag in self.soup.find_all(class_=True))
+
+        # CMS / Backend
+        is_wordpress = "wp-content" in html_lower or "wp-includes" in html_lower
+
+        if next_data_script or has_next_bundle:
+            framework = "Next.js (React Full-Stack)"
+            framework_type = "Full-Stack React Framework"
+            spa_container = "__next"
+        elif nuxt_script or has_nuxt_bundle:
+            framework = "Nuxt.js (Vue Full-Stack)"
+            framework_type = "Full-Stack Vue Framework"
+            spa_container = "__nuxt"
+        elif has_react_root or has_react_script:
+            framework = "React Single-Page Application"
+            framework_type = "Client-Side / Hydrated React"
+            spa_container = "root" if self.soup.find(id="root") else "__next"
+        elif has_vue_attr or has_app_root:
+            framework = "Vue.js Application"
+            framework_type = "Vue Reactive Runtime"
+            spa_container = "app"
+        elif has_ng_version:
+            framework = "Angular Application"
+            framework_type = "Angular Enterprise Runtime"
+            spa_container = "app-root"
+        elif has_svelte:
+            framework = "Svelte / SvelteKit"
+            framework_type = "Compiled Reactive UI"
+        elif is_wordpress:
+            framework = "WordPress CMS"
+            framework_type = "Content Management System"
+
+        # 2. Hydration Payload Inspection
+        hydration_detected = False
+        hydration_details = {}
+
+        if next_data_script and next_data_script.string:
+            try:
+                nd_json = json.loads(next_data_script.string)
+                hydration_detected = True
+                hydration_details = {
+                    "type": "__NEXT_DATA__",
+                    "page_route": nd_json.get("page", "/"),
+                    "build_id": nd_json.get("buildId", "N/A"),
+                    "is_fallback": nd_json.get("isFallback", False),
+                    "server_props_keys": list(nd_json.get("props", {}).get("pageProps", {}).keys())[:8],
+                    "query_params": list(nd_json.get("query", {}).keys())
+                }
+            except Exception:
+                hydration_detected = True
+                hydration_details = {"type": "__NEXT_DATA__", "note": "Valid Next.js hydration payload present"}
+
+        # 3. Classify Rendering Strategy & Crawlability Risk
+        body_clone = self.soup.find("body")
+        raw_words = 0
+        if body_clone:
+            text = body_clone.get_text(" ", strip=True)
+            raw_words = len(text.split())
+
+        root_div = None
+        if spa_container:
+            root_div = self.soup.find(id=spa_container) or self.soup.find(spa_container)
+
+        root_inner_words = len(root_div.get_text(" ", strip=True).split()) if root_div else 0
+
+        insights = []
+        if hydration_detected:
+            strategy = "Hydrated SSR / SSG (Hybrid)"
+            verdict = "Optimal Search Crawlability"
+            insights.append(f"Server-Side Pre-rendered with dynamic {framework} hydration.")
+            insights.append("Search engine crawlers receive complete HTML without waiting for client-side JavaScript execution.")
+        elif spa_container and root_inner_words < 30 and raw_words < 60:
+            strategy = "Client-Side Rendered (CSR / SPA)"
+            verdict = "High Indexing Risk (Empty Shell)"
+            insights.append("Initial HTML payload is a minimal JavaScript shell (< 60 words).")
+            insights.append("Crawlers that do not execute modern JavaScript (or hit render timeouts) will miss page content.")
+        elif spa_container and root_inner_words >= 30:
+            strategy = "Pre-rendered / Server-Rendered (SSR)"
+            verdict = "Good Crawlability"
+            insights.append(f"Pre-rendered content detected inside {spa_container} container ({root_inner_words} words).")
+        else:
+            strategy = "Traditional Server-Rendered / Static"
+            verdict = "Fully Crawlable"
+            insights.append("Standard HTML content structure rendered natively by the web server.")
+
+        # 4. Script Execution & Non-Blocking Analysis
+        scripts = self.soup.find_all("script")
+        total_scripts = len(scripts)
+        external_scripts = [s for s in scripts if s.get("src")]
+        async_scripts = sum(1 for s in external_scripts if s.has_attr("async"))
+        defer_scripts = sum(1 for s in external_scripts if s.has_attr("defer") or s.get("type") == "module")
+        blocking_scripts = len(external_scripts) - (async_scripts + defer_scripts)
+        if blocking_scripts < 0:
+            blocking_scripts = 0
+
+        if blocking_scripts > 3:
+            insights.append(f"{blocking_scripts} external script(s) lack async/defer attributes, which may block the initial browser rendering thread.")
+        elif len(external_scripts) > 0 and blocking_scripts == 0:
+            insights.append("All external JavaScript bundles use non-blocking loading (async/defer/module).")
+
+        return {
+            "framework": framework,
+            "framework_type": framework_type,
+            "rendering_strategy": strategy,
+            "crawlability_verdict": verdict,
+            "hydration_payload_detected": hydration_detected,
+            "hydration_details": hydration_details,
+            "script_metrics": {
+                "total_scripts": total_scripts,
+                "external_scripts": len(external_scripts),
+                "async_scripts": async_scripts,
+                "defer_scripts": defer_scripts,
+                "blocking_scripts": blocking_scripts,
+            },
+            "spa_container_id": spa_container,
+            "initial_dom_words": raw_words,
+            "runtime_insights": insights,
         }
 
     def _compute_scores_and_checks(

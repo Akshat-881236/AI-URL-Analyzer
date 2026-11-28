@@ -65,6 +65,8 @@ CRITICAL INSTRUCTIONS & GROUNDING RULES:
 REQUIRED JSON SCHEMA:
 {{
   "website_summary": "Concise 2-3 sentence summary of page purpose based on title, content and metadata",
+  "detailed_page_overview": "In-depth, 2-3 paragraph comprehensive analysis covering the website's value proposition, target market, user journey, topical depth, and content quality.",
+  "rendering_and_architecture_verdict": "Clear synthesis of runtime rendering (SSR vs CSR vs SSG) and search engine crawlability",
   "seo_strengths": ["Clear strength 1", "Clear strength 2", "..."],
   "seo_weaknesses": ["Clear weakness 1", "Clear weakness 2", "..."],
   "prioritized_recommendations": [
@@ -138,6 +140,13 @@ AUDIT DATA:
                         if parsed:
                             parsed["is_ai_generated"] = True
                             parsed["model_used"] = model_name
+                            if not parsed.get("detailed_page_overview"):
+                                parsed["detailed_page_overview"] = parsed.get("website_summary", "")
+                            if not parsed.get("rendering_and_architecture_verdict"):
+                                runtime_info = audit_data.get("runtime_rendering", {})
+                                parsed["rendering_and_architecture_verdict"] = (
+                                    f"Detected {runtime_info.get('framework', 'Standard Web')} using {runtime_info.get('rendering_strategy', 'Server-Side Rendering')}."
+                                )
                             parsed["disclaimer"] = (
                                 "Recommendations are tailored based on page structure, content depth, and technical SEO signals."
                             )
@@ -203,6 +212,8 @@ AUDIT DATA:
         images = audit_data.get("images", {})
         content = audit_data.get("content_and_links", {})
         checks = audit_data.get("checks", [])
+        runtime = audit_data.get("runtime_rendering") or {}
+        arch = audit_data.get("site_architecture") or {}
 
         failed_checks = [c["name"] for c in checks if c["status"] == "failed"]
         warning_checks = [c["name"] for c in checks if c["status"] == "warning"]
@@ -229,6 +240,17 @@ AUDIT DATA:
             "is_https": summary.get("is_https", False),
             "has_mobile_viewport": tech.get("has_mobile_viewport", False),
             "structured_data_schemas": tech.get("schema_types", []),
+            "runtime_framework": runtime.get("framework", "Traditional Web"),
+            "rendering_strategy": runtime.get("rendering_strategy", "Server-Rendered"),
+            "crawlability_verdict": runtime.get("crawlability_verdict", "Crawlable"),
+            "hydration_detected": runtime.get("hydration_payload_detected", False),
+            "runtime_insights": runtime.get("runtime_insights", []),
+            "internal_routes_discovered": arch.get("total_internal_links_discovered", 0),
+            "key_sections_explored": arch.get("key_sections_found", []),
+            "explored_subpages": [
+                {"path": r.get("path"), "title": r.get("title"), "category": r.get("category")}
+                for r in arch.get("explored_routes", [])
+            ],
             "failed_checks_count": len(failed_checks),
             "failed_checks": failed_checks,
             "warning_checks": warning_checks,
@@ -345,8 +367,29 @@ AUDIT DATA:
         )[:155]
         suggested_h1 = h1s[0] if h1s else "Welcome to Our Website"
 
+        runtime = audit_data.get("runtime_rendering") or {}
+        arch = audit_data.get("site_architecture") or {}
+        framework = runtime.get("framework", "Standard Web Architecture")
+        strategy = runtime.get("rendering_strategy", "Server-Rendered")
+        word_count = content.get("word_count", 0)
+
+        overview_p1 = f"{title or 'This website'} provides digital content at {summary.get('final_url', 'the analyzed address')}. The document contains approximately {word_count} words with an estimated reading time of {content.get('reading_time_min', 1)} minute(s)."
+        if desc:
+            overview_p1 += f" Its declared meta description conveys: \"{desc}\"."
+
+        explored_paths = [r.get("path") for r in arch.get("explored_routes", []) if r.get("path")]
+        if explored_paths:
+            overview_p2 = f"The site architecture presents {arch.get('total_internal_links_discovered', len(explored_paths))} discovered internal pathways with primary navigation across {', '.join(explored_paths[:4])}, reflecting a structured multi-page layout."
+        else:
+            overview_p2 = f"Content structure is focused on direct presentation with {content.get('internal_links_count', 0)} internal navigation links and {content.get('external_links_count', 0)} outbound references."
+
+        detailed_overview = f"{overview_p1}\n\n{overview_p2}"
+        rendering_verdict = f"Built with {framework} running under a {strategy} architecture ({runtime.get('crawlability_verdict', 'Crawlable')})."
+
         return {
             "website_summary": f"Audit performed on {summary.get('final_url', 'target URL')}. The page returned status {summary.get('status_code', 200)} with an overall SEO health score of {summary.get('overall_score', 0)}/100.",
+            "detailed_page_overview": detailed_overview,
+            "rendering_and_architecture_verdict": rendering_verdict,
             "seo_strengths": strengths or ["Foundational HTML structure is intact."],
             "seo_weaknesses": weaknesses or ["No critical structural errors found."],
             "prioritized_recommendations": recommendations,
