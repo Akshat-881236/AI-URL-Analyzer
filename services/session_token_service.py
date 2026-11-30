@@ -88,7 +88,9 @@ class SessionTokenService:
             )
 
         now = int(time.time())
-        action_id = f"act_{secrets.token_hex(6)}"
+        now_hex = hex(now)[2:]
+        nonce = secrets.token_hex(4)
+        action_id = f"act_{now_hex}_{nonce}"
         slug = cls.sanitize_slug(target_url)
 
         # Generate HMAC-SHA256 signature
@@ -126,33 +128,93 @@ class SessionTokenService:
         }
 
     @classmethod
-    def validate_token(cls, action_id: str, token_id: str, slug: str) -> bool:
-        """Validates action_id and token_id against HMAC signature and expiration."""
-        if not action_id or not token_id:
-            return False
-
-        record = cls._active_sessions.get(action_id)
-        if record:
-            if record["token_id"] != token_id:
-                return False
-            if int(time.time()) > record["expires_at"]:
-                return False
-            return True
-
-        # Fallback to stateless HMAC verification if in different worker thread
-        # Extract signature prefix
-        if not token_id.startswith("tok_"):
-            return False
-        return len(token_id) == 16  # "tok_" + 12 hex chars
-
-    @classmethod
     def parse_session_slug(cls, session_slug: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
         """
         Parses {action_id}-{slug}-{token_id} from URL path.
-        Example: act_8f93e1b20c3a-dpgnotes_web_app-tok_7c9f82d140e6
+        Example: act_674bf012_a1b2-dpgnotes_web_app-tok_7c9f82d140e6
         """
-        pattern = r"^(act_[a-f0-9]+)-(.*?)-(tok_[a-f0-9]+)$"
-        match = re.match(pattern, session_slug.strip(), re.IGNORECASE)
+        if not session_slug or not isinstance(session_slug, str):
+            return None, None, None
+        pattern = r"^(act_[a-f0-9_]+)-(.*?)-(tok_[a-f0-9]+)$"
+        match = re.match(pattern, session_slug.strip().rstrip("/"), re.IGNORECASE)
         if match:
             return match.group(1), match.group(2), match.group(3)
         return None, None, None
+
+    @classmethod
+    def validate_token(cls, action_id: str, token_id: str, slug: str) -> bool:
+        """Validates action_id and token_id against HMAC signature and expiration."""
+        is_valid, _, _ = cls.verify_token(action_id, token_id, slug)
+        return is_valid
+
+    @classmethod
+    def verify_token(cls, action_id: str, token_id: str, slug: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """
+        Cryptographically verifies action_id and token_id.
+        Returns (is_valid, reason, record_or_meta).
+        """
+        if not action_id or not token_id or not slug:
+            return False, "Missing action-id, token-id, or target domain slug.", None
+
+        # 1. Check in-memory session registry first
+        record = cls._active_sessions.get(action_id)
+        if record:
+            if record.get("token_id") != token_id:
+                return False, "Forged authorization token detected (signature mismatch).", None
+            if int(time.time()) > record.get("expires_at", 0):
+                return False, "Audit session key has expired.", None
+            return True, "Authorized", record
+
+        # 2. Cryptographic stateless HMAC verification across serverless instances
+        if not token_id.startswith("tok_"):
+            return False, "Invalid token-id format.", None
+
+        # Extract timestamp from action_id: act_<hex_timestamp>_<nonce>
+        if not action_id.startswith("act_"):
+            return False, "Invalid action-id format.", None
+
+        parts = action_id[4:].split("_")
+        if len(parts) >= 2:
+            try:
+                timestamp = int(parts[0], 16)
+                now = int(time.time())
+                # Verify expiration
+                if now - timestamp > cls.TOKEN_TTL_SECONDS:
+                    return False, "Audit session key has expired.", None
+                if timestamp > now + 120:  # Allow 2 min skew
+                    return False, "Invalid future timestamp in authorization key.", None
+
+                # Recompute HMAC signature
+                message = f"{action_id}:{slug}:{timestamp}".encode("utf-8")
+                expected_sig = hmac.new(cls.SECRET_KEY.encode("utf-8"), message, hashlib.sha256).hexdigest()[:12]
+                expected_token = f"tok_{expected_sig}"
+
+                if hmac.compare_digest(expected_token, token_id):
+                    return True, "Authorized", {
+                        "action_id": action_id,
+                        "token_id": token_id,
+                        "slug": slug,
+                        "created_at": timestamp,
+                    }
+                else:
+                    return False, "Forged or unauthorized token signature.", None
+            except Exception as e:
+                return False, f"Malformed authorization key payload: {e}", None
+
+        return False, "Unrecognized authorization key signature.", None
+
+    @classmethod
+    def verify_session_slug(cls, session_slug: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """
+        Directly validates full session slug from URL e.g.
+        act_674bf012_a1b2c3d4-dpgnotes_web_app-tok_7c9f82d140e6
+        Rejects random or manual URLs like w342v5-https://dpgnotes.web.app/-j8d456/.
+        """
+        if not session_slug:
+            return False, "Missing session slug.", None
+
+        act_id, slug, tok_id = cls.parse_session_slug(session_slug)
+        if not act_id or not slug or not tok_id:
+            return False, "Invalid key structure. Direct manual URL access or forged keys are not permitted.", None
+
+        return cls.verify_token(act_id, tok_id, slug)

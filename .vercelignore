@@ -1,0 +1,13 @@
+# Vercel Deployment Ignore Rules
+# Keep Python Serverless bundle small and fast
+tests/
+docs/
+.pytest_cache/
+__pycache__/
+*.pyc
+.env
+data/
+java/
+php/
+.git
+.github

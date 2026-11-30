@@ -44,6 +44,11 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="shortcut icon" href="/favicon.ico">
+
+  <script>
+    window.__INVALID_KEY_ERROR__ = {{ 'true' if invalid_key_error else 'false' }};
+    window.__REDIRECT_DELAY__ = {{ redirect_delay or 5 }};
+  </script>
 </head>
 <body>
   <!-- App Shell -->
@@ -83,8 +88,35 @@
 
     <!-- Main Content Area -->
     <main class="main-content">
+      {% if invalid_key_error %}
+      <!-- Security / Invalid Key Error Notice with 5s Countdown Redirection -->
+      <section class="invalid-key-section container" id="invalidKeyBanner">
+        <div class="invalid-key-card">
+          <div class="invalid-key-icon-wrap">
+            <svg class="invalid-key-svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+          </div>
+          <div class="invalid-key-badge">Security Access Violation</div>
+          <h2 class="invalid-key-title" id="invalidKeyTitle">{{ error_title or "Invalid Authorization Key" }}</h2>
+          <p class="invalid-key-desc" id="invalidKeyMessage">
+            {{ error_message or "The provided action-id or token-id is forged, expired, or invalid. Manual URL manipulation is not permitted." }}
+          </p>
+          <div class="invalid-key-timer">
+            <span class="timer-spinner"></span>
+            Redirecting to homepage in <strong id="invalidKeyCountdown" class="countdown-highlight">{{ redirect_delay or 5 }}</strong> seconds...
+          </div>
+          <div class="invalid-key-actions">
+            <a href="/" class="btn btn-primary btn-sm">Return to Homepage Immediately</a>
+          </div>
+        </div>
+      </section>
+      {% endif %}
+
       <!-- Hero / Input Section -->
-      <section class="hero-section container" id="auditInputSection">
+      <section class="hero-section container" id="auditInputSection" style="{% if invalid_key_error %}display:none;{% endif %}">
         <div class="hero-header">
           <div class="badge-pill">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">

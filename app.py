@@ -128,18 +128,40 @@ def create_app(config_class=None):
             page_description="Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations.",
             canonical_url="https://ai-advance-url-analyzer.vercel.app/",
             is_report=False,
+            invalid_key_error=False,
             session_slug="",
         )
 
     @app.route("/analyzing/<path:session_slug>")
     def analyzing_route(session_slug):
-        """Active live audit progress route with dynamic crawlable SEO metadata."""
+        """
+        Active live audit progress route with dynamic crawlable SEO metadata.
+        Strictly rejects random or forged action-id / token-id parameters.
+        """
+        is_valid, reason, _ = SessionTokenService.verify_session_slug(session_slug)
+        if not is_valid:
+            logger.warning(f"Blocked unauthorized audit attempt at /analyzing/{session_slug}: {reason}")
+            return render_template(
+                "index.html",
+                invalid_key_error=True,
+                error_title="Invalid Authorization Key",
+                error_message=f"Access Denied: {reason} Direct URL manipulation or forged action keys are strictly prohibited. You will be redirected to the homepage.",
+                redirect_to_home=True,
+                redirect_delay=5,
+                page_title="Invalid Key Error | AI URL Analyzer",
+                page_description="Authorization error: The session token or action key is invalid or expired. Redirecting to home.",
+                canonical_url="https://ai-advance-url-analyzer.vercel.app/",
+                is_report=False,
+                session_slug=session_slug,
+            ), 403
+
         act_id, slug, tok_id = SessionTokenService.parse_session_slug(session_slug)
         domain = slug.replace("_", ".") if slug else "Website"
         title = f"Auditing {domain} in Real-Time | AI URL Analyzer"
         desc = f"Live on-page and technical website audit in progress for {domain}. Extracting performance metrics and search health signals."
         return render_template(
             "index.html",
+            invalid_key_error=False,
             page_title=title,
             page_description=desc,
             canonical_url=f"https://ai-advance-url-analyzer.vercel.app/analyzing/{session_slug}",
@@ -151,11 +173,28 @@ def create_app(config_class=None):
     def report_route(session_slug):
         """Historical / completed audit report route with permanent dynamic SEO metadata."""
         act_id, slug, tok_id = SessionTokenService.parse_session_slug(session_slug)
+        if not act_id or not slug or not tok_id:
+            logger.warning(f"Malformed report identifier requested: /reports/{session_slug}")
+            return render_template(
+                "index.html",
+                invalid_key_error=True,
+                error_title="Invalid Report Identifier",
+                error_message="The requested audit report identifier is malformed or forged. Redirecting to homepage...",
+                redirect_to_home=True,
+                redirect_delay=5,
+                page_title="Invalid Report Key | AI URL Analyzer",
+                page_description="Authorization error: Report identifier is invalid. Redirecting to home.",
+                canonical_url="https://ai-advance-url-analyzer.vercel.app/",
+                is_report=True,
+                session_slug=session_slug,
+            ), 403
+
         domain = slug.replace("_", ".") if slug else "Website"
         title = f"SEO Audit Report for {domain} | AI URL Analyzer"
         desc = f"Verified search audit report for {domain}. View deterministic 0-100 scores across 9 categories, headings hierarchy, and actionable optimization fixes."
         return render_template(
             "index.html",
+            invalid_key_error=False,
             page_title=title,
             page_description=desc,
             canonical_url=f"https://ai-advance-url-analyzer.vercel.app/reports/{session_slug}",
@@ -229,6 +268,33 @@ def create_app(config_class=None):
         except Exception as err:
             logger.error(f"Token generation error: {err}")
             return jsonify({"error": "Failed to generate authorization token.", "error_type": "TokenError"}), 500
+
+    @app.route("/api/session/validate-token", methods=["POST"])
+    def validate_session_token():
+        """
+        Validates whether a session slug or action_id/token_id is authentic and unexpired.
+        Returns 200 with { valid: true } or 403 with { valid: false, reason: ... }.
+        """
+        data = request.get_json(silent=True) or {}
+        session_slug = data.get("session_slug", "").strip()
+        action_id = data.get("action_id", "").strip()
+        token_id = data.get("token_id", "").strip()
+        slug = data.get("slug", "").strip()
+
+        if session_slug:
+            is_valid, reason, meta = SessionTokenService.verify_session_slug(session_slug)
+        elif action_id and token_id and slug:
+            is_valid, reason, meta = SessionTokenService.verify_token(action_id, token_id, slug)
+        else:
+            return jsonify({
+                "valid": False,
+                "reason": "Missing required authorization parameters (session_slug or action_id/token_id/slug)."
+            }), 400
+
+        if not is_valid:
+            return jsonify({"valid": False, "reason": reason}), 403
+
+        return jsonify({"valid": True, "reason": reason, "meta": meta or {}}), 200
 
     @app.route("/health", methods=["GET"])
     def health():

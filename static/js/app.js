@@ -470,7 +470,7 @@ document.addEventListener("DOMContentLoaded", () => {
   /**
    * Main audit initiation routine
    */
-  async function runAudit(url) {
+  async function runAudit(url, existingActionId = null, existingTokenId = null, existingSessionSlug = null) {
     // Reset views
     errorCard.classList.add("hidden");
     resultsDashboard.classList.add("hidden");
@@ -480,31 +480,38 @@ document.addEventListener("DOMContentLoaded", () => {
     const crawlMode = document.querySelector('input[name="crawlMode"]:checked')?.value || "standard";
     startLoadingAnimation(crawlMode);
 
-    let sessionTokenData = null;
+    let sessionTokenData = existingActionId && existingTokenId ? {
+      action_id: existingActionId,
+      token_id: existingTokenId,
+      session_slug: existingSessionSlug,
+      reports_path: `/reports/${existingSessionSlug}`
+    } : null;
 
     try {
-      // 1. Generate Backend Action Token (with Anti-Embed protection)
-      const tokenRes = await fetch("/api/session/generate-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: url })
-      });
+      // 1. Generate Backend Action Token (with Anti-Embed protection) if not provided
+      if (!sessionTokenData) {
+        const tokenRes = await fetch("/api/session/generate-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: url })
+        });
 
-      if (tokenRes.ok) {
-        sessionTokenData = await tokenRes.json();
-        // Update URL to /analyzing/{action_id}-{slug}-{token_id}
-        if (sessionTokenData.analyzing_path) {
-          window.history.pushState(
-            { type: "analyzing", slug: sessionTokenData.session_slug },
-            "",
-            sessionTokenData.analyzing_path
-          );
-          const domain = sessionTokenData.slug ? sessionTokenData.slug.replace(/_/g, ".") : "Website";
-          document.title = `Auditing ${domain} in Real-Time | AI URL Analyzer`;
+        if (tokenRes.ok) {
+          sessionTokenData = await tokenRes.json();
+          // Update URL to /analyzing/{action_id}-{slug}-{token_id}
+          if (sessionTokenData.analyzing_path) {
+            window.history.pushState(
+              { type: "analyzing", slug: sessionTokenData.session_slug },
+              "",
+              sessionTokenData.analyzing_path
+            );
+            const domain = sessionTokenData.slug ? sessionTokenData.slug.replace(/_/g, ".") : "Website";
+            document.title = `Auditing ${domain} in Real-Time | AI URL Analyzer`;
+          }
+        } else if (tokenRes.status === 403) {
+          const errJson = await tokenRes.json();
+          throw new Error(errJson.error || "Embedded iframe usage prohibited.");
         }
-      } else if (tokenRes.status === 403) {
-        const errJson = await tokenRes.json();
-        throw new Error(errJson.error || "Embedded iframe usage prohibited.");
       }
 
       // 2. Perform Full Website Analysis
@@ -512,7 +519,8 @@ document.addEventListener("DOMContentLoaded", () => {
         url: url,
         crawl_mode: crawlMode,
         action_id: sessionTokenData?.action_id,
-        token_id: sessionTokenData?.token_id
+        token_id: sessionTokenData?.token_id,
+        session_slug: sessionTokenData?.session_slug
       };
 
       const response = await fetch("/analyze", {
@@ -1879,8 +1887,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /**
    * Handle Initial Routing for Real URLs (/analyzing/... and /reports/...)
+   * Enforces backend token authentication before running any audit.
    */
   async function handleInitialRoute() {
+    // 0. Check if server already marked session key as invalid
+    const invalidKeyBanner = document.getElementById("invalidKeyBanner");
+    if (invalidKeyBanner || window.__INVALID_KEY_ERROR__) {
+      startRedirectCountdown(window.__REDIRECT_DELAY__ || 5);
+      return;
+    }
+
     const pathname = window.location.pathname;
 
     if (pathname.startsWith("/reports/")) {
@@ -1897,13 +1913,92 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     } else if (pathname.startsWith("/analyzing/")) {
       const sessionSlug = pathname.replace("/analyzing/", "").trim();
-      const parts = sessionSlug.split("-");
-      if (parts.length >= 2) {
-        const domain = parts[1].replace(/_/g, ".");
-        urlInput.value = `https://${domain}`;
-        runAudit(`https://${domain}`);
+      if (!sessionSlug) return;
+
+      // Cryptographically validate session token with backend before any audit
+      try {
+        const valRes = await fetch("/api/session/validate-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_slug: sessionSlug })
+        });
+
+        if (!valRes.ok) {
+          const errData = await valRes.json().catch(() => ({}));
+          renderInvalidKeyScreen(errData.reason || "Invalid, forged, or expired authorization key.");
+          return;
+        }
+
+        const valData = await valRes.json();
+        const meta = valData.meta || {};
+        const domain = (meta.slug || "").replace(/_/g, ".");
+        if (domain) {
+          urlInput.value = `https://${domain}`;
+          runAudit(`https://${domain}`, meta.action_id, meta.token_id, sessionSlug);
+        }
+      } catch (err) {
+        renderInvalidKeyScreen("Authorization validation failed. Returning to homepage.");
       }
     }
+  }
+
+  function startRedirectCountdown(seconds = 5) {
+    let count = seconds;
+    const countEl = document.getElementById("invalidKeyCountdown");
+    if (countEl) countEl.textContent = count;
+
+    const timer = setInterval(() => {
+      count -= 1;
+      if (countEl) countEl.textContent = count;
+      if (count <= 0) {
+        clearInterval(timer);
+        window.location.href = "/";
+      }
+    }, 1000);
+  }
+
+  function renderInvalidKeyScreen(reason) {
+    const main = document.querySelector(".main-content");
+    const existing = document.getElementById("invalidKeyBanner");
+    if (existing) {
+      startRedirectCountdown(5);
+      return;
+    }
+
+    const section = document.createElement("section");
+    section.className = "invalid-key-section container";
+    section.id = "invalidKeyBanner";
+    section.innerHTML = `
+      <div class="invalid-key-card">
+        <div class="invalid-key-icon-wrap">
+          <svg class="invalid-key-svg" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+        </div>
+        <div class="invalid-key-badge">Security Access Violation</div>
+        <h2 class="invalid-key-title">Invalid Authorization Key</h2>
+        <p class="invalid-key-desc">${reason || "The provided action-id or token-id is forged, expired, or invalid. Manual URL manipulation is not permitted."}</p>
+        <div class="invalid-key-timer">
+          <span class="timer-spinner"></span>
+          Redirecting to homepage in <strong id="invalidKeyCountdown" class="countdown-highlight">5</strong> seconds...
+        </div>
+        <div class="invalid-key-actions">
+          <a href="/" class="btn btn-primary btn-sm">Return to Homepage Immediately</a>
+        </div>
+      </div>
+    `;
+
+    const hero = document.getElementById("auditInputSection");
+    if (hero) hero.style.display = "none";
+    if (resultsDashboard) resultsDashboard.classList.add("hidden");
+    if (loaderSection) loaderSection.classList.add("hidden");
+
+    if (main) {
+      main.insertBefore(section, main.firstChild);
+    }
+    startRedirectCountdown(5);
   }
 
   window.addEventListener("popstate", handleInitialRoute);

@@ -302,20 +302,39 @@ def test_session_token_anti_embed_protection(client):
 
 
 def test_dynamic_routes_analyzing_and_reports(client):
-    """Test real single page dynamic routes /analyzing/... and /reports/..."""
-    slug = "act_123456-example_com-tok_abcdef"
-    
-    # 1. Analyzing route
-    res_analyzing = client.get(f"/analyzing/{slug}")
+    """Test real single page dynamic routes /analyzing/... and /reports/... with authorization."""
+    # 1. Forged / Random manual URL must be rejected with 403 and invalid_key_error
+    forged_slug = "w342v5-https://dpgnotes.web.app/-j8d456"
+    res_forged = client.get(f"/analyzing/{forged_slug}")
+    assert res_forged.status_code == 403
+    html_forged = res_forged.get_data(as_text=True)
+    assert "Invalid Authorization Key" in html_forged
+    assert "Redirecting to homepage" in html_forged
+
+    # 2. Authentic generated session slug must pass with 200
+    gen_res = client.post("/api/session/generate-token", json={"url": "https://example.com"})
+    assert gen_res.status_code == 200
+    valid_slug = gen_res.get_json()["session_slug"]
+
+    res_analyzing = client.get(f"/analyzing/{valid_slug}")
     assert res_analyzing.status_code == 200
     html_a = res_analyzing.get_data(as_text=True)
     assert "Auditing" in html_a or "example.com" in html_a
-    
-    # 2. Reports route
-    res_reports = client.get(f"/reports/{slug}")
+
+    # 3. Reports route
+    res_reports = client.get(f"/reports/{valid_slug}")
     assert res_reports.status_code == 200
     html_r = res_reports.get_data(as_text=True)
     assert "SEO Audit Report" in html_r or "example.com" in html_r
+
+    # 4. Token validation API endpoint
+    val_res = client.post("/api/session/validate-token", json={"session_slug": valid_slug})
+    assert val_res.status_code == 200
+    assert val_res.get_json()["valid"] is True
+
+    val_res_bad = client.post("/api/session/validate-token", json={"session_slug": forged_slug})
+    assert val_res_bad.status_code == 403
+    assert val_res_bad.get_json()["valid"] is False
 
 
 def test_gsc_robots_and_sitemap(client):
