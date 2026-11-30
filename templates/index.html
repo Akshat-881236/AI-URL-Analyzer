@@ -9,10 +9,11 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png">
-  <link rel="icon" type="image/png" sizes="16x16" href="/static/img/favicon.png">
-  <link rel="apple-touch-icon" href="/static/img/favicon.png">
-  <link rel="shortcut icon" href="/static/img/favicon.png">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
+  <link rel="apple-touch-icon" href="/static/favicon.png">
+  <link rel="shortcut icon" href="/favicon.ico">
 </head>
 <body>
   <!-- App Shell -->
@@ -244,6 +245,10 @@
             <div class="target-url" id="targetFullUrl">https://example.com/</div>
           </div>
           <div class="dashboard-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="btnExportZip">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Source ZIP</span>
+            </button>
             <button type="button" class="btn btn-outline btn-sm" id="btnExportJson">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
               <span>Export JSON</span>
@@ -251,6 +256,10 @@
             <button type="button" class="btn btn-secondary btn-sm" id="btnPrintReport">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
               <span>Print / PDF</span>
+            </button>
+            <button type="button" class="btn btn-outline btn-sm" id="btnOpenHistory">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+              <span>Audit History</span>
             </button>
           </div>
         </div>
@@ -316,9 +325,202 @@
           </div>
         </div>
 
-        <!-- 5 Category Scores Grid -->
+        <!-- Unified 9-Category Health Scores Grid -->
         <div class="category-cards-grid" id="categoryCardsGrid">
           <!-- Rendered dynamically -->
+        </div>
+
+        <!-- Module 2: Live Browser Audit & 45-Second Temporal DOM Snapshots -->
+        <div class="card live-audit-card" id="liveAuditCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon live-pulse-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Live URL Audit &amp; 45-Second Temporal Snapshots</h3>
+                <span class="card-subtitle">90 timestamped samples (2/sec), SHA-256 Merkle DOM Hash Trees, and dynamic runtime mutation tracking</span>
+              </div>
+            </div>
+            <div class="live-action-buttons">
+              <button type="button" class="btn btn-primary btn-sm" id="btnTriggerLiveAudit">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                <span>Run 45s Live Audit</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <!-- Scrubber & Playback Controls -->
+            <div class="scrubber-panel">
+              <div class="scrubber-top-row">
+                <div class="playback-controls">
+                  <button type="button" class="ctrl-btn" id="btnPlayPauseScrubber" title="Play/Pause">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" id="playPauseIcon"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="btnStepBack" title="Previous 500ms">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
+                  </button>
+                  <button type="button" class="ctrl-btn" id="btnStepForward" title="Next 500ms">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+                  </button>
+                </div>
+                <div class="scrubber-timestamp-badge" id="snapshotTimestampIndicator">
+                  0.0s / 45.0s &bull; Snapshot 1 of 90
+                </div>
+                <span class="badge-subtle" id="snapshotMutationBadge">No Mutation</span>
+              </div>
+
+              <!-- Interactive 0-89 Range Scrubber -->
+              <div class="scrubber-slider-wrap">
+                <input type="range" class="timeline-range" id="liveSnapshotScrubber" min="0" max="89" value="0" step="1">
+              </div>
+
+              <!-- Visual Mutation Markers Strip -->
+              <div class="timeline-ticks" id="snapshotTimelineTicks">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+
+            <!-- Current Snapshot Metrics Display -->
+            <div class="snapshot-metrics-grid">
+              <div class="snapshot-metric-box">
+                <span class="sm-label">Document Title at Timestamp</span>
+                <span class="sm-val font-bold" id="snapPageTitle">Analyzing...</span>
+              </div>
+              <div class="snapshot-metric-box">
+                <span class="sm-label">DOM Element Count</span>
+                <span class="sm-val" id="snapElementCount">0 elements</span>
+              </div>
+              <div class="snapshot-metric-box">
+                <span class="sm-label">Merkle DOM Root Hash (SHA-256)</span>
+                <span class="sm-val font-mono" id="snapMerkleHash">----------------</span>
+              </div>
+              <div class="snapshot-metric-box">
+                <span class="sm-label">Readiness State</span>
+                <span class="sm-val" id="snapReadyState">complete</span>
+              </div>
+            </div>
+
+            <div class="live-status-footer" id="liveAuditStatusNotice">
+              <span class="dot-indicator green"></span>
+              <span id="liveAuditStatusText">Live audit data synchronized. Scrub timeline to view DOM mutations and title updates.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Module 3: Source Code Extraction & Static Code Intelligence -->
+        <div class="card source-code-card" id="sourceCodeCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Static Source Code &amp; Asset Intelligence</h3>
+                <span class="card-subtitle">Multi-language static analysis (HTML, JS, CSS, PHP, Python, Java) &amp; secret leak detection</span>
+              </div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" id="btnDownloadSourceZip">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+              <span>Download Source .ZIP</span>
+            </button>
+          </div>
+
+          <div class="card-body">
+            <div class="source-code-stats-bar">
+              <div class="code-stat-pill">
+                <span class="cs-label">Code Quality Score</span>
+                <span class="cs-val font-bold" id="codeQualityScore">-- / 100</span>
+              </div>
+              <div class="code-stat-pill">
+                <span class="cs-label">Total Issues</span>
+                <span class="cs-val" id="codeIssuesTotal">0 issues</span>
+              </div>
+              <div class="code-stat-pill">
+                <span class="cs-label">Security Red Flags</span>
+                <span class="cs-val text-danger font-bold" id="codeSecFlags">0</span>
+              </div>
+              <div class="code-stat-pill">
+                <span class="cs-label">External Assets Discovered</span>
+                <span class="cs-val" id="codeAssetsTotal">0</span>
+              </div>
+            </div>
+
+            <!-- Issues List -->
+            <div class="code-issues-section">
+              <h5 class="box-subheading">Static Code Quality &amp; Security Findings</h5>
+              <div class="code-issues-list" id="codeIssuesList">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Module 4: Structured Data & JSON-LD Intelligence -->
+        <div class="card structured-data-card" id="structuredDataCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Structured Data &amp; Schema.org Graph Intelligence</h3>
+                <span class="card-subtitle">Entity validation for Person, Organization, WebSite, BreadcrumbList, and navigational graphs</span>
+              </div>
+            </div>
+            <span class="badge-subtle" id="structuredScoreBadge">Schema Health: 0/100</span>
+          </div>
+
+          <div class="card-body">
+            <div class="structured-entities-grid" id="structuredEntitiesGrid">
+              <!-- Rendered dynamically via JS -->
+            </div>
+
+            <!-- Schema Relationship Graph -->
+            <div class="schema-graph-box">
+              <h5 class="box-subheading">Entity Relationship Graph</h5>
+              <div class="schema-graph-list" id="schemaGraphList">
+                <!-- Nodes & Edges -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Module 5: Agentic Browser Interaction Bot -->
+        <div class="card form-bot-card" id="formBotCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon agentic-bot-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Agentic Browser Interaction Bot &amp; Synthetic Form Testing</h3>
+                <span class="card-subtitle">Form discovery, input mapping, and safe synthetic mock testing with RFC 2606 safe domains</span>
+              </div>
+            </div>
+            <div class="mode-pills">
+              <span class="mode-pill active" id="botModeBadge">Mode A (Passive)</span>
+            </div>
+          </div>
+
+          <div class="card-body">
+            <div class="form-bot-overview">
+              <div class="forms-discovered-box">
+                <h5 class="box-subheading">Discovered Forms &amp; Input Controls (<span id="formsCountBadge">0</span>)</h5>
+                <div class="forms-list" id="discoveredFormsList">
+                  <!-- Populated via JS -->
+                </div>
+              </div>
+
+              <div class="bot-interaction-box">
+                <h5 class="box-subheading">Agent Synthetic Interaction Log (RFC 2606 Compliant)</h5>
+                <div class="interaction-log-list" id="botInteractionLogList">
+                  <!-- Populated via JS -->
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- SERP Snippet Preview -->
@@ -784,6 +986,25 @@
   <!-- Toast Notification -->
   <div class="toast-notification hidden" id="toastNotification">
     <span id="toastMessage">Copied to clipboard!</span>
+  </div>
+
+  <!-- Audit History Modal -->
+  <div class="modal-backdrop hidden" id="historyModal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          Audit History &amp; Past Sessions
+        </h4>
+        <button type="button" class="modal-close-btn" id="btnCloseHistory">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-subtitle">Stored audit records from the local SQLite database:</p>
+        <div class="history-list" id="historyListContainer">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="/static/js/app.js"></script>

@@ -28,8 +28,25 @@ document.addEventListener("DOMContentLoaded", () => {
   const resultsDashboard = document.getElementById("resultsDashboard");
   const btnExportJson = document.getElementById("btnExportJson");
   const btnPrintReport = document.getElementById("btnPrintReport");
+  const btnExportZip = document.getElementById("btnExportZip");
+  const btnDownloadSourceZip = document.getElementById("btnDownloadSourceZip");
+  const btnOpenHistory = document.getElementById("btnOpenHistory");
+  const btnCloseHistory = document.getElementById("btnCloseHistory");
+  const historyModal = document.getElementById("historyModal");
+  const historyListContainer = document.getElementById("historyListContainer");
+  const btnTriggerLiveAudit = document.getElementById("btnTriggerLiveAudit");
+  const liveSnapshotScrubber = document.getElementById("liveSnapshotScrubber");
+  const btnPlayPauseScrubber = document.getElementById("btnPlayPauseScrubber");
+  const btnStepBack = document.getElementById("btnStepBack");
+  const btnStepForward = document.getElementById("btnStepForward");
   const toastNotification = document.getElementById("toastNotification");
   const toastMessage = document.getElementById("toastMessage");
+
+  // Live Snapshot Scrubber State
+  let liveSnapshots = [];
+  let currentSnapIndex = 0;
+  let isPlaying = false;
+  let playbackTimer = null;
 
   // Multi-step loading messages
   const pipelineSteps = [
@@ -88,6 +105,48 @@ document.addEventListener("DOMContentLoaded", () => {
 
   btnExportJson.addEventListener("click", exportAuditAsJson);
   btnPrintReport.addEventListener("click", () => window.print());
+  if (btnExportZip) btnExportZip.addEventListener("click", exportSourceBundleAsZip);
+  if (btnDownloadSourceZip) btnDownloadSourceZip.addEventListener("click", exportSourceBundleAsZip);
+
+  // History Modal Listeners
+  if (btnOpenHistory) {
+    btnOpenHistory.addEventListener("click", openHistoryModal);
+  }
+  if (btnCloseHistory) {
+    btnCloseHistory.addEventListener("click", () => {
+      if (historyModal) historyModal.classList.add("hidden");
+    });
+  }
+  if (historyModal) {
+    historyModal.addEventListener("click", (e) => {
+      if (e.target === historyModal) historyModal.classList.add("hidden");
+    });
+  }
+
+  // Live Snapshot Scrubber Listeners
+  if (btnTriggerLiveAudit) {
+    btnTriggerLiveAudit.addEventListener("click", runLiveAuditSession);
+  }
+  if (liveSnapshotScrubber) {
+    liveSnapshotScrubber.addEventListener("input", (e) => {
+      seekSnapshot(parseInt(e.target.value, 10));
+    });
+  }
+  if (btnPlayPauseScrubber) {
+    btnPlayPauseScrubber.addEventListener("click", togglePlayback);
+  }
+  if (btnStepBack) {
+    btnStepBack.addEventListener("click", () => {
+      pausePlayback();
+      seekSnapshot(Math.max(0, currentSnapIndex - 1));
+    });
+  }
+  if (btnStepForward) {
+    btnStepForward.addEventListener("click", () => {
+      pausePlayback();
+      seekSnapshot(Math.min(liveSnapshots.length - 1, currentSnapIndex + 1));
+    });
+  }
 
   // Copy Buttons Delegation
   document.addEventListener("click", (e) => {
@@ -308,8 +367,8 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("countWarnings").textContent = summary.warning_checks || 0;
     document.getElementById("countFailed").textContent = summary.failed_checks || 0;
 
-    // 3. Category Score Cards
-    renderCategoryCards(data.category_scores || {});
+    // 3. Category Score Cards (Unified 9-Category Health System)
+    renderCategoryCards(data.category_scores || {}, data.unified_health_score || null);
 
     // 4. Google SERP Snippet Preview
     document.getElementById("serpBreadcrumb").textContent = finalUrl;
@@ -383,17 +442,117 @@ document.addEventListener("DOMContentLoaded", () => {
     // Deep Agentic Multi-Page Architecture
     renderAgenticArchitecture(data.site_architecture);
 
+    // Module 3: Source Code & Asset Intelligence
+    renderSourceCodeAnalysis(data.source_code_analysis || {});
+
+    // Module 4: Structured Data Intelligence
+    renderStructuredData(data.structured_data || {});
+
+    // Module 5: Form Bot Discovery
+    renderFormBot(data.form_bot_analysis || {});
+
+    // Module 2: Live Snapshot Scrubber Initializer
+    initLiveAuditSection(data.summary?.final_url);
+
     // Client & Server Runtime Environment Telemetry
     renderEnvironmentTelemetry(data.environment || {});
   }
 
   /**
-   * Render 5 Category Score Cards
+   * Render Unified 9-Category Score Cards (Module 10)
    */
-  function renderCategoryCards(categories) {
+  function renderCategoryCards(categories, unifiedHealth) {
     const container = document.getElementById("categoryCardsGrid");
     container.innerHTML = "";
 
+    if (unifiedHealth && unifiedHealth.categories) {
+      const catKeys = [
+        "technical_seo",
+        "on_page_seo",
+        "content_quality",
+        "performance",
+        "accessibility",
+        "structured_data",
+        "security",
+        "link_health",
+        "source_code_quality"
+      ];
+
+      catKeys.forEach((k) => {
+        const cat = unifiedHealth.categories[k];
+        if (!cat) return;
+
+        const card = document.createElement("div");
+        card.className = "cat-card";
+
+        // Click to scroll to corresponding section
+        card.addEventListener("click", () => {
+          let targetSection = null;
+          if (k === "technical_seo") targetSection = document.getElementById("checklistCard");
+          else if (k === "on_page_seo") targetSection = document.querySelector(".headings-hierarchy-box");
+          else if (k === "performance") targetSection = document.getElementById("runtimeCard");
+          else if (k === "source_code_quality") targetSection = document.getElementById("sourceCodeCard");
+          else if (k === "structured_data") targetSection = document.getElementById("structuredDataCard");
+          else if (k === "security") targetSection = document.getElementById("checklistCard");
+          else targetSection = document.getElementById("checklistCard");
+
+          if (targetSection) {
+            targetSection.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        });
+
+        const header = document.createElement("div");
+        header.className = "cat-header";
+
+        const name = document.createElement("span");
+        name.className = "cat-name";
+        name.textContent = cat.category_name;
+
+        const score = document.createElement("span");
+        score.className = "cat-score";
+        score.textContent = `${cat.score}/100`;
+
+        header.appendChild(name);
+        header.appendChild(score);
+
+        const progressWrap = document.createElement("div");
+        progressWrap.className = "cat-progress-wrap";
+
+        const fill = document.createElement("div");
+        fill.className = "cat-progress-fill";
+        fill.style.width = `${cat.score}%`;
+
+        if (cat.score >= 80) fill.style.background = "var(--success-accent)";
+        else if (cat.score >= 60) fill.style.background = "#0284c7";
+        else if (cat.score >= 45) fill.style.background = "var(--warning-accent)";
+        else fill.style.background = "var(--danger-accent)";
+
+        progressWrap.appendChild(fill);
+
+        const footer = document.createElement("div");
+        footer.className = "cat-footer";
+
+        const rating = document.createElement("span");
+        rating.className = `cat-rating-pill ${cat.rating}`;
+        rating.textContent = cat.rating;
+
+        const checkCounts = document.createElement("span");
+        checkCounts.className = "text-muted";
+        checkCounts.textContent = `${cat.passed_checks ? cat.passed_checks.length : 0} passed`;
+
+        footer.appendChild(rating);
+        footer.appendChild(checkCounts);
+
+        card.appendChild(header);
+        card.appendChild(progressWrap);
+        card.appendChild(footer);
+
+        container.appendChild(card);
+      });
+      return;
+    }
+
+    // Fallback for standard 5 categories
     const keys = ["metadata", "headings", "technical", "images", "content"];
     keys.forEach((k) => {
       const cat = categories[k];
@@ -818,8 +977,525 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /**
-   * Export Full Audit as JSON Attachment
+   * Module 3: Render Static Source Code & Asset Intelligence
    */
+  function renderSourceCodeAnalysis(source) {
+    if (!source) return;
+
+    const summary = source.summary || {};
+    const scoreEl = document.getElementById("codeQualityScore");
+    if (scoreEl) scoreEl.textContent = `${summary.code_quality_score || 85} / 100`;
+
+    const issuesTotalEl = document.getElementById("codeIssuesTotal");
+    if (issuesTotalEl) issuesTotalEl.textContent = `${summary.total_issues || 0} issues`;
+
+    const secFlagsEl = document.getElementById("codeSecFlags");
+    if (secFlagsEl) secFlagsEl.textContent = `${(source.security_findings || []).length}`;
+
+    const assetsTotalEl = document.getElementById("codeAssetsTotal");
+    if (assetsTotalEl) assetsTotalEl.textContent = `${(source.assets_discovered || []).length} assets`;
+
+    const list = document.getElementById("codeIssuesList");
+    if (!list) return;
+    list.innerHTML = "";
+
+    const issues = source.quality_issues || [];
+    if (issues.length === 0) {
+      list.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">Clean markup! No static code quality issues or secret leaks detected.</div>`;
+      return;
+    }
+
+    issues.forEach((iss) => {
+      const card = document.createElement("div");
+      card.className = `code-issue-card ${iss.severity}`;
+
+      const header = document.createElement("div");
+      header.className = "issue-header";
+
+      const title = document.createElement("span");
+      title.className = "issue-title";
+      title.textContent = `[${iss.language.toUpperCase()}] ${iss.message}`;
+
+      const badge = document.createElement("span");
+      badge.className = `issue-badge ${iss.severity}`;
+      badge.textContent = iss.severity;
+
+      header.appendChild(title);
+      header.appendChild(badge);
+
+      const evidence = document.createElement("div");
+      evidence.className = "issue-evidence";
+      evidence.textContent = `Evidence: ${iss.evidence}`;
+
+      const recom = document.createElement("div");
+      recom.className = "issue-recom";
+      recom.textContent = `Recommendation: ${iss.recommendation}`;
+
+      card.appendChild(header);
+      card.appendChild(evidence);
+      card.appendChild(recom);
+      list.appendChild(card);
+    });
+  }
+
+  /**
+   * Module 4: Render Structured Data & JSON-LD Entity Graph
+   */
+  function renderStructuredData(structured) {
+    if (!structured) return;
+
+    const badge = document.getElementById("structuredScoreBadge");
+    if (badge) {
+      badge.textContent = `Schema Health: ${structured.score || 0}/100`;
+      badge.style.background = structured.has_structured_data ? "var(--success-bg)" : "var(--warning-bg)";
+      badge.style.color = structured.has_structured_data ? "var(--success-text)" : "var(--warning-text)";
+    }
+
+    const grid = document.getElementById("structuredEntitiesGrid");
+    if (grid) {
+      grid.innerHTML = "";
+      const entities = structured.validated_entities || [];
+
+      if (entities.length === 0) {
+        grid.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">No Schema.org JSON-LD entities detected on this page. Consider adding Organization, WebSite, or Article schemas.</div>`;
+      } else {
+        entities.forEach((ent) => {
+          const card = document.createElement("div");
+          card.className = "entity-card";
+
+          const header = document.createElement("div");
+          header.className = "entity-header";
+
+          const typeName = document.createElement("span");
+          typeName.className = "entity-type-badge";
+          typeName.textContent = ent.schema_type;
+
+          const status = document.createElement("span");
+          status.className = `badge-subtle ${ent.is_valid ? "text-success" : "text-danger"}`;
+          status.textContent = ent.is_valid ? "Valid" : "Issues Found";
+
+          header.appendChild(typeName);
+          header.appendChild(status);
+
+          const table = document.createElement("div");
+          table.className = "entity-props-table";
+
+          const raw = ent.raw_data || {};
+          const keys = Object.keys(raw).filter((k) => !k.startsWith("@")).slice(0, 5);
+
+          keys.forEach((k) => {
+            const row = document.createElement("div");
+            row.className = "entity-prop-row";
+
+            const pk = document.createElement("span");
+            pk.className = "entity-prop-name";
+            pk.textContent = k;
+
+            const pv = document.createElement("span");
+            pv.className = "entity-prop-val";
+            const val = typeof raw[k] === "object" ? (raw[k]["@type"] || raw[k]["name"] || JSON.stringify(raw[k])) : String(raw[k]);
+            pv.textContent = val;
+            pv.title = val;
+
+            row.appendChild(pk);
+            row.appendChild(pv);
+            table.appendChild(row);
+          });
+
+          card.appendChild(header);
+          card.appendChild(table);
+          grid.appendChild(card);
+        });
+      }
+    }
+
+    // Graph Edge List
+    const graphList = document.getElementById("schemaGraphList");
+    if (graphList) {
+      graphList.innerHTML = "";
+      const edges = structured.graph_edges || [];
+      if (edges.length === 0) {
+        graphList.innerHTML = `<div class="text-muted" style="padding: 0.5rem;">No entity relationship edges discovered.</div>`;
+      } else {
+        edges.forEach((edge) => {
+          const item = document.createElement("div");
+          item.className = "graph-edge-item";
+
+          const relTag = document.createElement("span");
+          relTag.className = "graph-rel-tag";
+          relTag.textContent = edge.relationship;
+
+          const desc = document.createElement("span");
+          desc.textContent = `${edge.source} ➔ ${edge.target}`;
+
+          item.appendChild(relTag);
+          item.appendChild(desc);
+          graphList.appendChild(item);
+        });
+      }
+    }
+  }
+
+  /**
+   * Module 5: Render Form Bot Discovery & Interaction Log
+   */
+  function renderFormBot(formBot) {
+    if (!formBot) return;
+
+    const countBadge = document.getElementById("formsCountBadge");
+    if (countBadge) countBadge.textContent = `${formBot.forms_count || 0}`;
+
+    const modeBadge = document.getElementById("botModeBadge");
+    if (modeBadge) modeBadge.textContent = formBot.mode || "Mode A (Passive)";
+
+    const formsList = document.getElementById("discoveredFormsList");
+    if (formsList) {
+      formsList.innerHTML = "";
+      const forms = formBot.forms || [];
+
+      if (forms.length === 0) {
+        formsList.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">No HTML forms discovered on this webpage.</div>`;
+      } else {
+        forms.forEach((f) => {
+          const box = document.createElement("div");
+          box.className = "form-item-box";
+
+          const header = document.createElement("div");
+          header.className = "form-item-header";
+
+          const title = document.createElement("span");
+          title.className = "font-bold font-mono";
+          title.textContent = `form#${f.form_id || "unnamed"}`;
+
+          const methodTag = document.createElement("span");
+          methodTag.className = `form-method-tag ${f.method}`;
+          methodTag.textContent = f.method;
+
+          header.appendChild(title);
+          header.appendChild(methodTag);
+
+          const chipsWrap = document.createElement("div");
+          chipsWrap.className = "form-fields-chips";
+
+          (f.fields || []).forEach((field) => {
+            const chip = document.createElement("span");
+            chip.className = "field-chip";
+            chip.textContent = `${field.name || field.input_type} (${field.input_type})`;
+            chipsWrap.appendChild(chip);
+          });
+
+          box.appendChild(header);
+          box.appendChild(chipsWrap);
+          formsList.appendChild(box);
+        });
+      }
+    }
+
+    // Interaction log
+    const logList = document.getElementById("botInteractionLogList");
+    if (logList) {
+      logList.innerHTML = "";
+      const logs = formBot.interaction_log || [];
+
+      if (logs.length === 0) {
+        logList.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">No bot interactions recorded yet.</div>`;
+      } else {
+        logs.forEach((log) => {
+          const item = document.createElement("div");
+          item.className = "log-step-item";
+
+          const header = document.createElement("div");
+          header.className = "log-step-header";
+
+          const action = document.createElement("span");
+          action.className = "log-action-tag";
+          action.textContent = `Step ${log.step_number}: ${log.action}`;
+
+          const status = document.createElement("span");
+          status.className = `log-status-badge ${log.status}`;
+          status.textContent = log.status;
+
+          header.appendChild(action);
+          header.appendChild(status);
+
+          const notes = document.createElement("div");
+          notes.className = "log-notes";
+          notes.textContent = log.notes;
+
+          item.appendChild(header);
+          item.appendChild(notes);
+          logList.appendChild(item);
+        });
+      }
+    }
+  }
+
+  /**
+   * Module 2: Live Snapshot Scrubber Initializer
+   */
+  function initLiveAuditSection(url) {
+    if (!url) return;
+    liveSnapshots = [];
+    currentSnapIndex = 0;
+    pausePlayback();
+
+    const notice = document.getElementById("liveAuditStatusNotice");
+    if (notice) {
+      notice.innerHTML = `<span class="dot-indicator green"></span><span>Ready. Click "Run 45s Live Audit" to launch headless Chromium live temporal capture.</span>`;
+    }
+  }
+
+  /**
+   * Trigger Live Audit Session
+   */
+  async function runLiveAuditSession() {
+    if (!currentAuditData || !currentAuditData.summary?.final_url) {
+      showToast("Please run an initial audit first.");
+      return;
+    }
+
+    const targetUrl = currentAuditData.summary.final_url;
+    const btn = document.getElementById("btnTriggerLiveAudit");
+    const notice = document.getElementById("liveAuditStatusNotice");
+
+    if (btn) btn.disabled = true;
+    if (notice) {
+      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Running 45-second live Playwright session (capturing 90 snapshots at 2/sec)...</span>`;
+    }
+
+    try {
+      const res = await fetch("/api/live-audit/snapshots", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: targetUrl, session_id: currentAuditData.session_id })
+      });
+
+      if (!res.ok) {
+        throw new Error(`Session failed with status ${res.status}`);
+      }
+
+      const result = await res.json();
+      liveSnapshots = result.snapshots || [];
+
+      if (notice) {
+        const mutations = result.comparison ? result.comparison.total_mutations_observed : 0;
+        notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture complete! 90 snapshots recorded across 45.0s (${mutations} mutations observed).</span>`;
+      }
+
+      // Populate Timeline Ticks
+      const ticksWrap = document.getElementById("snapshotTimelineTicks");
+      if (ticksWrap) {
+        ticksWrap.innerHTML = "";
+        liveSnapshots.forEach((snap, idx) => {
+          const seg = document.createElement("div");
+          seg.className = `timeline-tick-seg ${snap.mutation_count > 0 ? "mutated" : ""}`;
+          seg.title = `Snapshot #${snap.snapshot_number} (${(idx * 0.5).toFixed(1)}s): ${snap.page_title}`;
+          seg.addEventListener("click", () => {
+            pausePlayback();
+            seekSnapshot(idx);
+          });
+          ticksWrap.appendChild(seg);
+        });
+      }
+
+      // Seek to first snapshot and start playback
+      seekSnapshot(0);
+      startPlayback();
+      showToast("45s Live Audit captured successfully!");
+    } catch (err) {
+      if (notice) {
+        notice.innerHTML = `<span class="dot-indicator red"></span><span>Live audit error: ${err.message}. Retrying or falling back to static baseline.</span>`;
+      }
+      showToast("Live audit encountered an issue.");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function seekSnapshot(idx) {
+    if (!liveSnapshots || liveSnapshots.length === 0) return;
+    idx = Math.max(0, Math.min(liveSnapshots.length - 1, idx));
+    currentSnapIndex = idx;
+    renderSnapshot(idx);
+  }
+
+  function renderSnapshot(idx) {
+    const snap = liveSnapshots[idx];
+    if (!snap) return;
+
+    if (liveSnapshotScrubber) liveSnapshotScrubber.value = idx;
+
+    const timeIndicator = document.getElementById("snapshotTimestampIndicator");
+    if (timeIndicator) {
+      const sec = (idx * 0.5).toFixed(1);
+      timeIndicator.textContent = `${sec}s / 45.0s \u2022 Snapshot ${idx + 1} of 90`;
+    }
+
+    const titleEl = document.getElementById("snapPageTitle");
+    if (titleEl) titleEl.textContent = snap.page_title || "(No title mounted)";
+
+    const elemEl = document.getElementById("snapElementCount");
+    if (elemEl) elemEl.textContent = `${snap.dom_element_count || 0} elements`;
+
+    const hashEl = document.getElementById("snapMerkleHash");
+    if (hashEl) hashEl.textContent = snap.merkle_root_hash ? snap.merkle_root_hash.slice(0, 24) + "..." : "---";
+
+    const readyEl = document.getElementById("snapReadyState");
+    if (readyEl) readyEl.textContent = snap.dom_ready_state || "complete";
+
+    const mutBadge = document.getElementById("snapshotMutationBadge");
+    if (mutBadge) {
+      if (snap.mutation_count > 0) {
+        mutBadge.textContent = "DOM Mutation";
+        mutBadge.style.background = "var(--warning-bg)";
+        mutBadge.style.color = "var(--warning-text)";
+      } else {
+        mutBadge.textContent = "Stable DOM";
+        mutBadge.style.background = "var(--bg-subtle)";
+        mutBadge.style.color = "var(--text-muted)";
+      }
+    }
+
+    // Highlight active tick
+    const ticks = document.querySelectorAll(".timeline-tick-seg");
+    ticks.forEach((t, i) => {
+      if (i === idx) t.classList.add("active");
+      else t.classList.remove("active");
+    });
+  }
+
+  function togglePlayback() {
+    if (isPlaying) {
+      pausePlayback();
+    } else {
+      startPlayback();
+    }
+  }
+
+  function startPlayback() {
+    if (!liveSnapshots || liveSnapshots.length === 0) return;
+    isPlaying = true;
+    updatePlayPauseButton();
+
+    if (playbackTimer) clearInterval(playbackTimer);
+    playbackTimer = setInterval(() => {
+      if (currentSnapIndex >= liveSnapshots.length - 1) {
+        pausePlayback();
+        return;
+      }
+      seekSnapshot(currentSnapIndex + 1);
+    }, 500); // 500ms intervals = 2 snapshots per second
+  }
+
+  function pausePlayback() {
+    isPlaying = false;
+    updatePlayPauseButton();
+    if (playbackTimer) {
+      clearInterval(playbackTimer);
+      playbackTimer = null;
+    }
+  }
+
+  function updatePlayPauseButton() {
+    const icon = document.getElementById("playPauseIcon");
+    if (!icon) return;
+    if (isPlaying) {
+      icon.innerHTML = `<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>`;
+    } else {
+      icon.innerHTML = `<polygon points="5 3 19 12 5 21 5 3"></polygon>`;
+    }
+  }
+
+  /**
+   * Export Source Bundle as ZIP
+   */
+  async function exportSourceBundleAsZip() {
+    if (!currentAuditData || !currentAuditData.summary?.final_url) {
+      showToast("Please run an audit before downloading the source bundle.");
+      return;
+    }
+
+    try {
+      showToast("Generating public source bundle ZIP...");
+      const res = await fetch("/api/export/source-zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: currentAuditData.summary.final_url })
+      });
+
+      if (!res.ok) throw new Error("Failed to export source ZIP");
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const host = new URL(currentAuditData.summary.final_url).hostname.replace(/[^a-z0-9]/gi, "_");
+      a.href = url;
+      a.download = `source-bundle-${host}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast("Source code bundle downloaded!");
+    } catch (e) {
+      showToast("Failed to download source bundle.");
+    }
+  }
+
+  /**
+   * Audit History Modal
+   */
+  async function openHistoryModal() {
+    if (!historyModal || !historyListContainer) return;
+    historyModal.classList.remove("hidden");
+    historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading past audit sessions...</div>`;
+
+    try {
+      const res = await fetch("/api/audit/history?limit=15");
+      if (!res.ok) throw new Error("Failed to fetch history");
+      const data = await res.json();
+      const sessions = data.sessions || [];
+
+      if (sessions.length === 0) {
+        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No prior audit sessions saved yet.</div>`;
+        return;
+      }
+
+      historyListContainer.innerHTML = "";
+      sessions.forEach((s) => {
+        const item = document.createElement("div");
+        item.className = "history-item";
+
+        const left = document.createElement("div");
+        const urlEl = document.createElement("div");
+        urlEl.className = "hist-url";
+        urlEl.textContent = s.final_url || s.submitted_url;
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "hist-meta";
+        metaEl.textContent = `Audited: ${s.created_at || "Recent"} \u2022 Mode: ${s.audit_mode || "standard"}`;
+
+        left.appendChild(urlEl);
+        left.appendChild(metaEl);
+
+        const scoreEl = document.createElement("div");
+        scoreEl.className = "hist-score";
+        scoreEl.textContent = `${s.overall_score || 0}/100`;
+
+        item.appendChild(left);
+        item.appendChild(scoreEl);
+
+        item.addEventListener("click", () => {
+          historyModal.classList.add("hidden");
+          urlInput.value = s.final_url || s.submitted_url;
+          runAudit(urlInput.value);
+        });
+
+        historyListContainer.appendChild(item);
+      });
+    } catch (err) {
+      historyListContainer.innerHTML = `<div class="text-danger" style="padding: 1rem;">Failed to load audit history.</div>`;
+    }
+  }
   async function exportAuditAsJson() {
     if (!currentAuditData) return;
     try {

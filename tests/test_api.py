@@ -229,3 +229,46 @@ def test_analyze_includes_runtime_and_overview(client):
         assert "ai_recommendations" in data
         assert "detailed_page_overview" in data["ai_recommendations"]
         assert "rendering_and_architecture_verdict" in data["ai_recommendations"]
+        assert "unified_health_score" in data
+        assert "source_code_analysis" in data
+        assert "structured_data" in data
+
+
+def test_audit_history_endpoint(client):
+    """Test /api/audit/history retrieves stored records."""
+    response = client.get("/api/audit/history")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "sessions" in data
+    assert isinstance(data["sessions"], list)
+
+
+def test_export_source_zip_endpoint(client):
+    """Test /api/export/source-zip downloads valid zip archive."""
+    response = client.post("/api/export/source-zip", json={
+        "url": "https://example.com",
+        "html_content": "<!DOCTYPE html><html><head><title>Test</title></head><body><h1>Hello</h1></body></html>"
+    })
+    assert response.status_code == 200
+    assert response.headers["Content-Type"] == "application/zip"
+    assert "source-bundle-" in response.headers["Content-Disposition"]
+
+
+def test_agent_forms_endpoint(client):
+    """Test /api/agent/forms discovers forms with Mode A."""
+    with patch("services.url_fetcher.SafeURLFetcher.fetch") as mock_fetch:
+        mock_fetch.return_value = {
+            "html_content": '<form id="search" action="/find" method="GET"><input name="q"></form>',
+            "final_url": "https://example.com",
+            "submitted_url": "https://example.com",
+            "status_code": 200,
+            "is_https": True,
+            "response_time_ms": 100.0,
+            "redirect_chain": []
+        }
+        response = client.post("/api/agent/forms", json={"url": "https://example.com", "mode": "Mode A"})
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data["forms_count"] == 1
+        assert data["mode"] == "Mode A"
+

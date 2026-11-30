@@ -1,6 +1,8 @@
 import logging
 import os
 import sys
+import urllib.parse
+import uuid
 
 from flask import Flask, jsonify, make_response, render_template, request, Response, send_from_directory
 from flask_limiter import Limiter
@@ -9,9 +11,15 @@ from flask_limiter.util import get_remote_address
 from config import Config, get_config
 from services.agentic_crawler import AgenticSiteCrawler
 from services.ai_service import AIService
+from services.db_service import DatabaseService
 from services.environment_detector import EnvironmentDetector
+from services.form_bot_service import FormBotService
+from services.live_snapshot_engine import LiveSnapshotEngine
 from services.report_service import ReportService
 from services.seo_analyzer import SEOAnalyzer
+from services.source_code_engine import SourceCodeEngine
+from services.structured_data_engine import StructuredDataEngine
+from services.unified_scoring import UnifiedScorer
 from services.url_fetcher import (
     FetchError,
     InvalidContentTypeError,
@@ -31,7 +39,7 @@ logger = logging.getLogger("ai_url_analyzer")
 
 
 def create_app(config_class=None):
-    """Application factory for AI URL Analyzer."""
+    """Application factory for AI URL Analyzer 4.0."""
     base_dir = os.path.dirname(os.path.abspath(__file__))
     app = Flask(
         __name__,
@@ -64,6 +72,8 @@ def create_app(config_class=None):
         timeout=app.config.get("AI_REQUEST_TIMEOUT", 30),
         max_retries=app.config.get("AI_MAX_RETRIES", 2),
     )
+
+    db_service = DatabaseService()
 
     # Security Headers Middleware
     @app.after_request
@@ -129,7 +139,8 @@ def create_app(config_class=None):
             "status": "healthy",
             "service": "AI-URL-Analyzer",
             "version": ReportService.VERSION,
-            "gemini_configured": bool(app.config.get("GEMINI_API_KEY"))
+            "gemini_configured": bool(app.config.get("GEMINI_API_KEY")),
+            "database_connected": os.path.exists(db_service.db_path)
         }), 200
 
     @app.route("/api/environment", methods=["GET"])
@@ -143,8 +154,8 @@ def create_app(config_class=None):
     def analyze():
         """
         Main website audit API endpoint.
-        Validates URL, fetches HTML securely, extracts SEO metrics, and runs Gemini AI.
-        Supports standard single-page audit and deep multi-page agentic exploration.
+        Validates URL, fetches HTML securely, extracts SEO metrics, runs static source
+        code analysis, structured data validation, unified 9-category scoring, and Gemini AI.
         """
         try:
             data = request.get_json(silent=True) or {}
@@ -161,31 +172,69 @@ def create_app(config_class=None):
 
             # 1. Fetch root webpage securely
             fetch_result = url_fetcher.fetch(target_url)
+            final_url = fetch_result["final_url"]
+            html_content = fetch_result.get("html_content", "")
 
             # 2. Extract technical & on-page SEO metrics
             analyzer = SEOAnalyzer(fetch_result)
             audit_result = analyzer.analyze()
 
-            # 3. Optional Deep Agentic Crawl for multi-page architecture understanding
+            # 3. Static Source Code & Assets Analysis (Module 3)
+            source_engine = SourceCodeEngine(final_url, html_content)
+            source_report = source_engine.analyze()
+            audit_result["source_code_analysis"] = source_report.to_dict()
+
+            # 4. Structured Data & JSON-LD Validation (Module 4)
+            structured_engine = StructuredDataEngine(final_url, html_content)
+            structured_report = structured_engine.analyze()
+            audit_result["structured_data"] = structured_report.to_dict()
+
+            # 5. Form Bot Discovery (Module 5 - Passive Mode A)
+            form_bot = FormBotService(final_url, html_content, mode="Mode A")
+            form_report = form_bot.audit()
+            audit_result["form_bot_analysis"] = form_report.to_dict()
+
+            # 6. Unified 0-100 Health Score across 9 categories (Module 10)
+            unified_health = UnifiedScorer.calculate(
+                audit_result,
+                source_code_report=source_report.to_dict(),
+                structured_data_report=structured_report.to_dict()
+            )
+            audit_result["unified_health_score"] = unified_health.to_dict()
+
+            # 7. Optional Deep Agentic Crawl for multi-page architecture understanding (Module 6)
             if crawl_mode == "deep":
-                logger.info(f"Executing Deep Agentic Crawl for {fetch_result['final_url']}")
+                logger.info(f"Executing Deep Agentic Crawl for {final_url}")
                 crawler = AgenticSiteCrawler(url_fetcher, max_subpages_to_explore=3)
-                site_arch = crawler.explore(fetch_result["final_url"], fetch_result.get("html_content", ""))
+                site_arch = crawler.explore(final_url, html_content)
                 audit_result["site_architecture"] = site_arch.to_dict()
             else:
                 audit_result["site_architecture"] = None
 
-            # 4. Generate grounded AI recommendations
+            # 8. Generate grounded AI recommendations
             ai_recommendations = ai_service.generate_recommendations(audit_result)
             audit_result["ai_recommendations"] = ai_recommendations
 
-            # 5. Attach Client & Server Environment Telemetry
+            # 9. Attach Client & Server Environment Telemetry
             audit_result["environment"] = EnvironmentDetector.detect(request).to_dict()
+
+            # 10. Persist session to SQLite database (Module 11)
+            session_id = str(uuid.uuid4())
+            audit_result["session_id"] = session_id
+            db_service.create_session(
+                session_id=session_id,
+                submitted_url=target_url,
+                final_url=final_url,
+                status_code=fetch_result.get("status_code", 200),
+                overall_score=unified_health.overall_score,
+                audit_mode=crawl_mode,
+                summary=audit_result["summary"],
+            )
 
             # Remove raw HTML string from client payload to conserve bandwidth
             audit_result.pop("html_content", None)
 
-            logger.info(f"Audit completed successfully for {fetch_result['final_url']} (Score: {audit_result['summary']['overall_score']})")
+            logger.info(f"Audit completed successfully for {final_url} (Score: {unified_health.overall_score})")
             return jsonify(audit_result), 200
 
         except URLValidationError as err:
@@ -214,6 +263,118 @@ def create_app(config_class=None):
                 "error": "Failed to analyze website due to an unexpected system error.",
                 "error_type": "GeneralError"
             }), 500
+
+        finally:
+            pass
+
+    @app.route("/api/live-audit/snapshots", methods=["POST"])
+    @limiter.limit("10 per minute")
+    def live_snapshots():
+        """
+        Module 2: 45-Second Live URL Testing & Temporal Snapshot Scrubber.
+        Captures 90 samples at 500ms intervals with SHA-256 Merkle DOM Hash Trees.
+        """
+        try:
+            data = request.get_json(silent=True) or {}
+            target_url = data.get("url", "").strip()
+            if not target_url:
+                return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
+
+            validated_url = url_fetcher.validate_url(target_url)
+
+            # Initial static HTML for baseline/fallback
+            initial_html = ""
+            try:
+                fetch_res = url_fetcher.fetch(validated_url)
+                initial_html = fetch_res.get("html_content", "")
+            except Exception as e:
+                logger.warning(f"Initial fetch notice for live audit: {e}")
+
+            engine = LiveSnapshotEngine(observation_seconds=45, interval_seconds=0.5)
+            session_result = engine.run_temporal_audit(validated_url, initial_html=initial_html)
+
+            # Persist snapshots in SQLite
+            session_id = data.get("session_id") or str(uuid.uuid4())
+            db_service.save_snapshots_batch(session_id, session_result.get("snapshots", []))
+            session_result["session_id"] = session_id
+
+            return jsonify(session_result), 200
+
+        except URLValidationError as err:
+            return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
+        except SSRFError as err:
+            return jsonify({"error": str(err), "error_type": "SSRFError"}), 403
+        except Exception as err:
+            logger.error(f"Live snapshot error: {err}", exc_info=True)
+            return jsonify({"error": f"Live audit failed: {str(err)}", "error_type": "LiveAuditError"}), 500
+
+    @app.route("/api/export/source-zip", methods=["POST"])
+    def export_source_zip():
+        """
+        Module 3: Packages discovered public HTML markup, manifest, and static code findings into a ZIP archive.
+        """
+        try:
+            data = request.get_json(silent=True) or {}
+            target_url = data.get("url", "").strip()
+            html_content = data.get("html_content", "")
+
+            if not target_url:
+                return jsonify({"error": "Missing URL", "error_type": "MissingURL"}), 400
+
+            if not html_content:
+                fetch_res = url_fetcher.fetch(target_url)
+                html_content = fetch_res.get("html_content", "")
+
+            engine = SourceCodeEngine(target_url, html_content)
+            engine.analyze()
+            zip_buf = engine.generate_asset_zip()
+
+            domain = urllib.parse.urlparse(target_url).netloc.replace(":", "_") or "site"
+            return Response(
+                zip_buf.getvalue(),
+                mimetype="application/zip",
+                headers={
+                    "Content-Disposition": f'attachment; filename="source-bundle-{domain}.zip"',
+                    "Content-Type": "application/zip",
+                }
+            )
+        except Exception as err:
+            logger.error(f"ZIP export error: {err}")
+            return jsonify({"error": "Failed to create source ZIP bundle."}), 500
+
+    @app.route("/api/agent/forms", methods=["POST"])
+    def audit_forms():
+        """
+        Module 5: Discovers forms and performs synthetic mock validation.
+        Modes: Mode A (Passive), Mode B (Authorized Interactive), Mode C (Supervised).
+        """
+        try:
+            data = request.get_json(silent=True) or {}
+            target_url = data.get("url", "").strip()
+            mode = data.get("mode", "Mode A").strip()
+            if not target_url:
+                return jsonify({"error": "Missing URL"}), 400
+
+            fetch_res = url_fetcher.fetch(target_url)
+            bot = FormBotService(fetch_res["final_url"], fetch_res.get("html_content", ""), mode=mode)
+            report = bot.audit()
+            return jsonify(report.to_dict()), 200
+        except Exception as err:
+            logger.error(f"Form bot audit error: {err}")
+            return jsonify({"error": str(err)}), 500
+
+    @app.route("/api/audit/history", methods=["GET"])
+    def audit_history():
+        """
+        Module 11: Retrieves recent audit session history from local SQLite.
+        """
+        try:
+            limit = int(request.args.get("limit", 15))
+            sessions = db_service.get_recent_sessions(limit=limit)
+            return jsonify({"sessions": sessions, "count": len(sessions)}), 200
+        except Exception as err:
+            logger.error(f"History query error: {err}")
+            return jsonify({"error": "Failed to load audit history."}), 500
 
     @app.route("/api/export/json", methods=["POST"])
     def export_json():
