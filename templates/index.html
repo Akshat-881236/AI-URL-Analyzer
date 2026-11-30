@@ -3,16 +3,46 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-  <title>AI URL Analyzer | Website SEO Audit &amp; Optimization Engine</title>
-  <meta name="description" content="Professional website SEO audit tool with comprehensive 0-100 scoring, on-page diagnostics, technical checks, and actionable optimization recommendations.">
+  <title>{{ page_title or "AI URL Analyzer | Free Website SEO Audit & Optimization Tool" }}</title>
+  <meta name="description" content="{{ page_description or "Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations." }}">
+  <link rel="canonical" href="{{ canonical_url or "https://ai-advance-url-analyzer.vercel.app/" }}">
+
+  <!-- Social & OpenGraph Meta -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{ page_title or "AI URL Analyzer | Free Website SEO Audit & Optimization Tool" }}">
+  <meta property="og:description" content="{{ page_description or "Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations." }}">
+  <meta property="og:url" content="{{ canonical_url or "https://ai-advance-url-analyzer.vercel.app/" }}">
+  <meta property="og:image" content="https://ai-advance-url-analyzer.vercel.app/static/favicon.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="{{ page_title or "AI URL Analyzer | Free Website SEO Audit & Optimization Tool" }}">
+  <meta name="twitter:description" content="{{ page_description or "Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations." }}">
+
+  <!-- Routing and Hydration Signals -->
+  <meta name="session-slug" content="{{ session_slug or '' }}">
+  <meta name="is-report" content="{{ 'true' if is_report else 'false' }}">
+
+  <!-- WebApplication Schema for GSC -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "name": "AI URL Analyzer",
+    "url": "https://ai-advance-url-analyzer.vercel.app/",
+    "description": "Free and instant website SEO audit tool. Analyze on-page factors, technical SEO, mobile compatibility, and actionable AI fixes.",
+    "applicationCategory": "SEO Tool",
+    "operatingSystem": "All modern browsers"
+  }
+  </script>
+
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/css/style.css">
+  
+  <!-- Favicon Links (Linked near index.html & static routes) -->
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
-  <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon-32x32.png">
-  <link rel="icon" type="image/png" sizes="64x64" href="/static/favicon.png">
-  <link rel="apple-touch-icon" href="/static/favicon.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
   <link rel="shortcut icon" href="/favicon.ico">
 </head>
 <body>
@@ -988,21 +1018,99 @@
     <span id="toastMessage">Copied to clipboard!</span>
   </div>
 
-  <!-- Audit History Modal -->
-  <div class="modal-backdrop hidden" id="historyModal">
+  <!-- Audit History Modal (IndexedDB-Powered) -->
+  <div class="modal-backdrop hidden" id="historyModal" role="dialog" aria-modal="true">
     <div class="modal-dialog">
       <div class="modal-header">
         <h4 class="modal-title">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-          Audit History &amp; Past Sessions
+          Audit History &amp; Saved Sessions
         </h4>
         <button type="button" class="modal-close-btn" id="btnCloseHistory">&times;</button>
       </div>
       <div class="modal-body">
-        <p class="modal-subtitle">Stored audit records from the local SQLite database:</p>
-        <div class="history-list" id="historyListContainer">
-          <!-- Populated dynamically via JS -->
+        <div class="history-top-bar">
+          <p class="modal-subtitle">Stored locally in your browser (IndexedDB) &bull; Zero server database configuration required:</p>
+          <button type="button" class="btn btn-outline btn-xs text-danger" id="btnClearAllHistory">Clear All</button>
         </div>
+        <div class="history-list" id="historyListContainer">
+          <!-- Populated dynamically via IndexedDB in JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Responsive System Modal (Alert, Confirm, Prompt) -->
+  <div class="modal-backdrop hidden" id="appSystemModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog system-modal-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title" id="sysModalTitle">Notification</h4>
+        <button type="button" class="modal-close-btn" id="btnSysModalClose">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="sys-modal-message" id="sysModalMessage"></p>
+        <div class="sys-modal-prompt-wrap hidden" id="sysModalPromptWrap">
+          <input type="text" class="search-input" id="sysModalInput" placeholder="Enter value...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnSysModalCancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSysModalConfirm">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- External Link Interstitial Confirmation Modal -->
+  <div class="modal-backdrop hidden" id="externalLinkModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog ext-link-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+          External Website Notice
+        </h4>
+        <button type="button" class="modal-close-btn" id="btnExtModalClose">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="ext-modal-warning">
+          <span class="ext-modal-badge" id="extModalDomain">external-site.com</span>
+          <p class="ext-modal-text">
+            You are navigating to an external third-party website. Review their privacy policy and terms before continuing:
+          </p>
+        </div>
+
+        <div class="ext-url-preview">
+          <span class="ext-url-label">Destination URL:</span>
+          <span class="ext-url-val font-mono" id="extModalFullUrl">https://...</span>
+        </div>
+
+        <!-- Embedded Destination Policies Preview -->
+        <div class="ext-policies-card">
+          <div class="ext-policy-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <div>
+              <span class="pol-name">Privacy Policy:</span>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="pol-link" id="extModalPrivacyLink" bypass-modal="true">
+                Read Privacy Policy &rarr;
+              </a>
+            </div>
+          </div>
+          <div class="ext-policy-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            <div>
+              <span class="pol-name">Terms &amp; Conditions:</span>
+              <a href="#" target="_blank" rel="noopener noreferrer" class="pol-link" id="extModalTermsLink" bypass-modal="true">
+                Read Terms &amp; Conditions &rarr;
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnExtModalCancel">Stay on Page</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnExtModalProceed">
+          <span>Proceed to Website</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+        </button>
       </div>
     </div>
   </div>

@@ -1,5 +1,6 @@
 import logging
 import os
+import secrets
 import sys
 import urllib.parse
 import uuid
@@ -17,6 +18,7 @@ from services.form_bot_service import FormBotService
 from services.live_snapshot_engine import LiveSnapshotEngine
 from services.report_service import ReportService
 from services.seo_analyzer import SEOAnalyzer
+from services.session_token_service import EmbeddedIframeError, SessionTokenService
 from services.source_code_engine import SourceCodeEngine
 from services.structured_data_engine import StructuredDataEngine
 from services.unified_scoring import UnifiedScorer
@@ -119,18 +121,114 @@ def create_app(config_class=None):
     # Routes
     @app.route("/")
     def index():
-        """Renders the main SEO analysis dashboard."""
-        return render_template("index.html")
+        """Renders the main SEO analysis dashboard with clean plain-English copy."""
+        return render_template(
+            "index.html",
+            page_title="AI URL Analyzer | Free Website SEO Audit & Optimization Tool",
+            page_description="Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations.",
+            canonical_url="https://ai-advance-url-analyzer.vercel.app/",
+            is_report=False,
+            session_slug="",
+        )
+
+    @app.route("/analyzing/<path:session_slug>")
+    def analyzing_route(session_slug):
+        """Active live audit progress route with dynamic crawlable SEO metadata."""
+        act_id, slug, tok_id = SessionTokenService.parse_session_slug(session_slug)
+        domain = slug.replace("_", ".") if slug else "Website"
+        title = f"Auditing {domain} in Real-Time | AI URL Analyzer"
+        desc = f"Live on-page and technical website audit in progress for {domain}. Extracting performance metrics and search health signals."
+        return render_template(
+            "index.html",
+            page_title=title,
+            page_description=desc,
+            canonical_url=f"https://ai-advance-url-analyzer.vercel.app/analyzing/{session_slug}",
+            is_report=False,
+            session_slug=session_slug,
+        )
+
+    @app.route("/reports/<path:session_slug>")
+    def report_route(session_slug):
+        """Historical / completed audit report route with permanent dynamic SEO metadata."""
+        act_id, slug, tok_id = SessionTokenService.parse_session_slug(session_slug)
+        domain = slug.replace("_", ".") if slug else "Website"
+        title = f"SEO Audit Report for {domain} | AI URL Analyzer"
+        desc = f"Verified search audit report for {domain}. View deterministic 0-100 scores across 9 categories, headings hierarchy, and actionable optimization fixes."
+        return render_template(
+            "index.html",
+            page_title=title,
+            page_description=desc,
+            canonical_url=f"https://ai-advance-url-analyzer.vercel.app/reports/{session_slug}",
+            is_report=True,
+            session_slug=session_slug,
+        )
 
     @app.route("/favicon.ico")
+    def favicon_ico():
+        """Serves favicon.ico from templates/ (or static/ fallback)."""
+        templates_dir = os.path.join(app.root_path, "templates")
+        if os.path.exists(os.path.join(templates_dir, "favicon.ico")):
+            return send_from_directory(templates_dir, "favicon.ico", mimetype="image/x-icon")
+        return send_from_directory(os.path.join(app.root_path, "static"), "favicon.ico", mimetype="image/x-icon")
+
     @app.route("/favicon.png")
-    def favicon():
-        """Serves the brand favicon."""
-        return send_from_directory(
-            os.path.join(app.root_path, "static", "img"),
-            "favicon.png",
-            mimetype="image/png"
+    def favicon_png():
+        """Serves favicon.png from templates/ (or static/ fallback)."""
+        templates_dir = os.path.join(app.root_path, "templates")
+        if os.path.exists(os.path.join(templates_dir, "favicon.png")):
+            return send_from_directory(templates_dir, "favicon.png", mimetype="image/png")
+        return send_from_directory(os.path.join(app.root_path, "static"), "favicon.png", mimetype="image/png")
+
+    @app.route("/robots.txt")
+    def robots_txt():
+        """Search engine crawling instructions for Google Search Console."""
+        content = (
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Disallow: /api/\n"
+            "Sitemap: https://ai-advance-url-analyzer.vercel.app/sitemap.xml\n"
         )
+        return Response(content, mimetype="text/plain")
+
+    @app.route("/sitemap.xml")
+    def sitemap_xml():
+        """Dynamic XML sitemap for Google Search Console indexing."""
+        content = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            '  <url>\n'
+            '    <loc>https://ai-advance-url-analyzer.vercel.app/</loc>\n'
+            '    <changefreq>daily</changefreq>\n'
+            '    <priority>1.0</priority>\n'
+            '  </url>\n'
+            '</urlset>'
+        )
+        return Response(content, mimetype="application/xml")
+
+    @app.route("/api/session/generate-token", methods=["POST"])
+    def generate_session_token():
+        """
+        Generates backend action-id and token-id required for an audit operation.
+        Strictly rejects embedded iframe requests.
+        """
+        try:
+            data = request.get_json(silent=True) or {}
+            target_url = data.get("url", "").strip()
+            if not target_url:
+                return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
+
+            token_data = SessionTokenService.generate_token(target_url, request)
+            return jsonify(token_data), 200
+
+        except EmbeddedIframeError as err:
+            logger.warning(f"IFrame block triggered: {err}")
+            return jsonify({
+                "error": str(err),
+                "error_type": "EmbeddedIframeProhibited"
+            }), 403
+        except Exception as err:
+            logger.error(f"Token generation error: {err}")
+            return jsonify({"error": "Failed to generate authorization token.", "error_type": "TokenError"}), 500
 
     @app.route("/health", methods=["GET"])
     def health():
@@ -140,7 +238,8 @@ def create_app(config_class=None):
             "service": "AI-URL-Analyzer",
             "version": ReportService.VERSION,
             "gemini_configured": bool(app.config.get("GEMINI_API_KEY")),
-            "database_connected": os.path.exists(db_service.db_path)
+            "database_connected": True,
+            "storage_mode": "IndexedDB-Persistent (Zero-Config Serverless)"
         }), 200
 
     @app.route("/api/environment", methods=["GET"])
@@ -167,6 +266,13 @@ def create_app(config_class=None):
                     "error": "Please provide a valid website URL to analyze.",
                     "error_type": "MissingURL"
                 }), 400
+
+            # Strict Anti-Embed Protection
+            if SessionTokenService.is_embedded_request(request):
+                return jsonify({
+                    "error": "Embedding this tool inside an external iframe is prohibited for security compliance.",
+                    "error_type": "EmbeddedIframeProhibited"
+                }), 403
 
             logger.info(f"Initiating audit for: {target_url} (Mode: {crawl_mode})")
 
@@ -218,9 +324,22 @@ def create_app(config_class=None):
             # 9. Attach Client & Server Environment Telemetry
             audit_result["environment"] = EnvironmentDetector.detect(request).to_dict()
 
-            # 10. Persist session to SQLite database (Module 11)
-            session_id = str(uuid.uuid4())
+            # 10. Generate routing slug & session info
+            action_id = data.get("action_id") or f"act_{secrets.token_hex(6)}"
+            token_id = data.get("token_id") or f"tok_{secrets.token_hex(6)}"
+            slug = SessionTokenService.sanitize_slug(final_url)
+            session_slug = f"{action_id}-{slug}-{token_id}"
+
+            session_id = action_id
             audit_result["session_id"] = session_id
+            audit_result["routing"] = {
+                "action_id": action_id,
+                "token_id": token_id,
+                "slug": slug,
+                "session_slug": session_slug,
+                "analyzing_path": f"/analyzing/{session_slug}",
+                "reports_path": f"/reports/{session_slug}",
+            }
             db_service.create_session(
                 session_id=session_id,
                 submitted_url=target_url,

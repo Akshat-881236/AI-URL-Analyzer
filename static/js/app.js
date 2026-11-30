@@ -32,6 +32,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnDownloadSourceZip = document.getElementById("btnDownloadSourceZip");
   const btnOpenHistory = document.getElementById("btnOpenHistory");
   const btnCloseHistory = document.getElementById("btnCloseHistory");
+  const btnClearAllHistory = document.getElementById("btnClearAllHistory");
   const historyModal = document.getElementById("historyModal");
   const historyListContainer = document.getElementById("historyListContainer");
   const btnTriggerLiveAudit = document.getElementById("btnTriggerLiveAudit");
@@ -41,6 +42,296 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnStepForward = document.getElementById("btnStepForward");
   const toastNotification = document.getElementById("toastNotification");
   const toastMessage = document.getElementById("toastMessage");
+
+  // ==========================================================================
+  // Client-Side IndexedDB Persistent Audit Store
+  // Retains records across browser sessions without requiring SQLite/PostgreSQL
+  // ==========================================================================
+  const AuditHistoryDB = {
+    DB_NAME: "AIUrlAnalyzerDB",
+    DB_VERSION: 1,
+    STORE_NAME: "audit_records",
+
+    open() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          return resolve(null);
+        }
+        const req = indexedDB.open(this.DB_NAME, this.DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(this.STORE_NAME)) {
+            const store = db.createObjectStore(this.STORE_NAME, { keyPath: "id" });
+            store.createIndex("timestamp", "timestamp", { unique: false });
+            store.createIndex("url", "url", { unique: false });
+            store.createIndex("session_slug", "session_slug", { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+    },
+
+    async saveAudit(auditData) {
+      try {
+        const db = await this.open();
+        if (!db) return false;
+        const tx = db.transaction(this.STORE_NAME, "readwrite");
+        const store = tx.objectStore(this.STORE_NAME);
+
+        const sessionSlug = auditData.routing?.session_slug || auditData.session_id || `audit_${Date.now()}`;
+        const finalUrl = auditData.summary?.final_url || "";
+        const record = {
+          id: sessionSlug,
+          session_slug: sessionSlug,
+          url: finalUrl,
+          slug: auditData.routing?.slug || "",
+          timestamp: Date.now(),
+          created_at: new Date().toLocaleString(),
+          overall_score: auditData.summary?.overall_score || 0,
+          overall_rating: auditData.summary?.overall_rating || "Fair",
+          data: auditData
+        };
+        store.put(record);
+        return new Promise((resolve) => {
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch (e) {
+        console.warn("IndexedDB save warning:", e);
+        return false;
+      }
+    },
+
+    async getAllAudits() {
+      try {
+        const db = await this.open();
+        if (!db) return [];
+        const tx = db.transaction(this.STORE_NAME, "readonly");
+        const store = tx.objectStore(this.STORE_NAME);
+        const req = store.getAll();
+        return new Promise((resolve) => {
+          req.onsuccess = () => {
+            const results = req.result || [];
+            results.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+            resolve(results);
+          };
+          req.onerror = () => resolve([]);
+        });
+      } catch (e) {
+        return [];
+      }
+    },
+
+    async getAudit(sessionSlug) {
+      try {
+        const db = await this.open();
+        if (!db) return null;
+        const tx = db.transaction(this.STORE_NAME, "readonly");
+        const store = tx.objectStore(this.STORE_NAME);
+        const req = store.get(sessionSlug);
+        return new Promise((resolve) => {
+          req.onsuccess = () => resolve(req.result ? req.result.data : null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        return null;
+      }
+    },
+
+    async clearAll() {
+      try {
+        const db = await this.open();
+        if (!db) return false;
+        const tx = db.transaction(this.STORE_NAME, "readwrite");
+        tx.objectStore(this.STORE_NAME).clear();
+        return new Promise((resolve) => {
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch (e) {
+        return false;
+      }
+    }
+  };
+
+  // ==========================================================================
+  // Media-Responsive Custom Modal System (Alerts, Confirms, Prompts)
+  // Replaces all native alert/confirm/prompt calls
+  // ==========================================================================
+  const CustomModal = {
+    alert(title, message, callback) {
+      const modal = document.getElementById("appSystemModal");
+      if (!modal) return window.alert(message);
+
+      document.getElementById("sysModalTitle").textContent = title || "Notice";
+      document.getElementById("sysModalMessage").textContent = message;
+      document.getElementById("sysModalPromptWrap").classList.add("hidden");
+      document.getElementById("btnSysModalCancel").classList.add("hidden");
+
+      const confirmBtn = document.getElementById("btnSysModalConfirm");
+      confirmBtn.textContent = "OK";
+
+      const close = () => {
+        modal.classList.add("hidden");
+        if (callback) callback();
+      };
+
+      confirmBtn.onclick = close;
+      document.getElementById("btnSysModalClose").onclick = close;
+      modal.classList.remove("hidden");
+    },
+
+    confirm(title, message) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById("appSystemModal");
+        if (!modal) return resolve(window.confirm(message));
+
+        document.getElementById("sysModalTitle").textContent = title || "Confirmation";
+        document.getElementById("sysModalMessage").textContent = message;
+        document.getElementById("sysModalPromptWrap").classList.add("hidden");
+        document.getElementById("btnSysModalCancel").classList.remove("hidden");
+
+        const confirmBtn = document.getElementById("btnSysModalConfirm");
+        confirmBtn.textContent = "Confirm";
+
+        const handleConfirm = () => {
+          modal.classList.add("hidden");
+          resolve(true);
+        };
+
+        const handleCancel = () => {
+          modal.classList.add("hidden");
+          resolve(false);
+        };
+
+        confirmBtn.onclick = handleConfirm;
+        document.getElementById("btnSysModalCancel").onclick = handleCancel;
+        document.getElementById("btnSysModalClose").onclick = handleCancel;
+        modal.classList.remove("hidden");
+      });
+    },
+
+    prompt(title, message, defaultValue = "") {
+      return new Promise((resolve) => {
+        const modal = document.getElementById("appSystemModal");
+        if (!modal) return resolve(window.prompt(message, defaultValue));
+
+        document.getElementById("sysModalTitle").textContent = title || "Input Required";
+        document.getElementById("sysModalMessage").textContent = message;
+        const promptWrap = document.getElementById("sysModalPromptWrap");
+        const input = document.getElementById("sysModalInput");
+        promptWrap.classList.remove("hidden");
+        input.value = defaultValue;
+
+        document.getElementById("btnSysModalCancel").classList.remove("hidden");
+        const confirmBtn = document.getElementById("btnSysModalConfirm");
+        confirmBtn.textContent = "Submit";
+
+        const handleConfirm = () => {
+          modal.classList.add("hidden");
+          resolve(input.value);
+        };
+
+        const handleCancel = () => {
+          modal.classList.add("hidden");
+          resolve(null);
+        };
+
+        confirmBtn.onclick = handleConfirm;
+        document.getElementById("btnSysModalCancel").onclick = handleCancel;
+        document.getElementById("btnSysModalClose").onclick = handleCancel;
+        modal.classList.remove("hidden");
+        input.focus();
+      });
+    }
+  };
+
+  // Expose CustomModal to window for global safety
+  window.CustomModal = CustomModal;
+
+  // ==========================================================================
+  // External Link Interstitial Interceptor with Privacy & Terms Extraction
+  // ==========================================================================
+  const BYPASS_DOMAINS = [
+    "akshat-881236.github.io",
+    "akshat-145609.github.io",
+    "dpgnotes.web.app",
+    "visitor-management-system-ilux.onrender.com",
+    "codagenda.akshatpsd2005.workers.dev",
+    "ai-advance-url-analyzer.vercel.app",
+    window.location.hostname,
+    "localhost",
+    "127.0.0.1"
+  ];
+
+  function shouldBypassModal(urlObj, anchorEl) {
+    if (anchorEl.getAttribute("bypass-modal") === "true") return true;
+    if (urlObj.origin === window.location.origin) return true;
+    const hostname = urlObj.hostname.toLowerCase();
+    return BYPASS_DOMAINS.some((d) => hostname === d || hostname.endsWith("." + d));
+  }
+
+  document.addEventListener("click", (e) => {
+    const anchor = e.target.closest("a");
+    if (!anchor) return;
+    const href = anchor.getAttribute("href");
+    if (!href || href.startsWith("#") || href.startsWith("javascript:")) return;
+
+    let targetUrl;
+    try {
+      targetUrl = new URL(href, window.location.href);
+    } catch (err) {
+      return;
+    }
+
+    if (shouldBypassModal(targetUrl, anchor)) {
+      return; // Direct navigation allowed
+    }
+
+    // Intercept third-party external navigation
+    e.preventDefault();
+    openExternalLinkModal(targetUrl.href, targetUrl.hostname);
+  });
+
+  function openExternalLinkModal(destUrl, destHostname) {
+    const modal = document.getElementById("externalLinkModal");
+    if (!modal) {
+      window.open(destUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
+
+    document.getElementById("extModalDomain").textContent = destHostname;
+    document.getElementById("extModalFullUrl").textContent = destUrl;
+
+    // Inferred privacy policy and terms links
+    const privacyUrl = `https://${destHostname}/privacy`;
+    const termsUrl = `https://${destHostname}/terms`;
+
+    const privLink = document.getElementById("extModalPrivacyLink");
+    privLink.href = privacyUrl;
+    privLink.setAttribute("bypass-modal", "true");
+
+    const termsLink = document.getElementById("extModalTermsLink");
+    termsLink.href = termsUrl;
+    termsLink.setAttribute("bypass-modal", "true");
+
+    const proceedBtn = document.getElementById("btnExtModalProceed");
+    const cancelBtn = document.getElementById("btnExtModalCancel");
+    const closeBtn = document.getElementById("btnExtModalClose");
+
+    const close = () => modal.classList.add("hidden");
+
+    proceedBtn.onclick = () => {
+      close();
+      window.open(destUrl, "_blank", "noopener,noreferrer");
+    };
+
+    cancelBtn.onclick = close;
+    closeBtn.onclick = close;
+
+    modal.classList.remove("hidden");
+  }
 
   // Live Snapshot Scrubber State
   let liveSnapshots = [];
@@ -189,11 +480,45 @@ document.addEventListener("DOMContentLoaded", () => {
     const crawlMode = document.querySelector('input[name="crawlMode"]:checked')?.value || "standard";
     startLoadingAnimation(crawlMode);
 
+    let sessionTokenData = null;
+
     try {
+      // 1. Generate Backend Action Token (with Anti-Embed protection)
+      const tokenRes = await fetch("/api/session/generate-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: url })
+      });
+
+      if (tokenRes.ok) {
+        sessionTokenData = await tokenRes.json();
+        // Update URL to /analyzing/{action_id}-{slug}-{token_id}
+        if (sessionTokenData.analyzing_path) {
+          window.history.pushState(
+            { type: "analyzing", slug: sessionTokenData.session_slug },
+            "",
+            sessionTokenData.analyzing_path
+          );
+          const domain = sessionTokenData.slug ? sessionTokenData.slug.replace(/_/g, ".") : "Website";
+          document.title = `Auditing ${domain} in Real-Time | AI URL Analyzer`;
+        }
+      } else if (tokenRes.status === 403) {
+        const errJson = await tokenRes.json();
+        throw new Error(errJson.error || "Embedded iframe usage prohibited.");
+      }
+
+      // 2. Perform Full Website Analysis
+      const payload = {
+        url: url,
+        crawl_mode: crawlMode,
+        action_id: sessionTokenData?.action_id,
+        token_id: sessionTokenData?.token_id
+      };
+
       const response = await fetch("/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: url, crawl_mode: crawlMode })
+        body: JSON.stringify(payload)
       });
 
       const data = await response.json();
@@ -203,6 +528,22 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       currentAuditData = data;
+
+      // 3. Persist to Client-Side IndexedDB (Zero Database Setup Required)
+      await AuditHistoryDB.saveAudit(data);
+
+      // 4. Update URL to /reports/{action_id}-{slug}-{token_id}
+      const reportsPath = sessionTokenData?.reports_path || data.routing?.reports_path;
+      if (reportsPath) {
+        window.history.pushState(
+          { type: "report", slug: data.routing?.session_slug },
+          "",
+          reportsPath
+        );
+        const host = data.summary?.final_url ? new URL(data.summary.final_url).hostname : "Website";
+        document.title = `SEO Audit Report for ${host} | AI URL Analyzer`;
+      }
+
       renderDashboard(data);
       resultsDashboard.classList.remove("hidden");
 
@@ -1442,21 +1783,32 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /**
-   * Audit History Modal
+   * Audit History Modal (IndexedDB Local-First)
    */
   async function openHistoryModal() {
     if (!historyModal || !historyListContainer) return;
     historyModal.classList.remove("hidden");
-    historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading past audit sessions...</div>`;
+    historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading past audit sessions from local storage...</div>`;
 
     try {
-      const res = await fetch("/api/audit/history?limit=15");
-      if (!res.ok) throw new Error("Failed to fetch history");
-      const data = await res.json();
-      const sessions = data.sessions || [];
+      // 1. Query client-side IndexedDB persistent store
+      let sessions = await AuditHistoryDB.getAllAudits();
+
+      // Fallback to server ephemeral history if client store is empty
+      if (sessions.length === 0) {
+        try {
+          const res = await fetch("/api/audit/history?limit=15");
+          if (res.ok) {
+            const data = await res.json();
+            sessions = data.sessions || [];
+          }
+        } catch (e) {
+          // Ignore network fallback failure
+        }
+      }
 
       if (sessions.length === 0) {
-        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No prior audit sessions saved yet.</div>`;
+        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No prior audit sessions saved in browser storage yet. Audit a website to create your first report!</div>`;
         return;
       }
 
@@ -1468,11 +1820,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const left = document.createElement("div");
         const urlEl = document.createElement("div");
         urlEl.className = "hist-url";
-        urlEl.textContent = s.final_url || s.submitted_url;
+        urlEl.textContent = s.url || s.final_url || s.submitted_url;
 
         const metaEl = document.createElement("div");
         metaEl.className = "hist-meta";
-        metaEl.textContent = `Audited: ${s.created_at || "Recent"} \u2022 Mode: ${s.audit_mode || "standard"}`;
+        metaEl.textContent = `Audited: ${s.created_at || "Recent"} \u2022 Score: ${s.overall_score || 0}/100 (${s.overall_rating || "Rated"})`;
 
         left.appendChild(urlEl);
         left.appendChild(metaEl);
@@ -1486,8 +1838,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         item.addEventListener("click", () => {
           historyModal.classList.add("hidden");
-          urlInput.value = s.final_url || s.submitted_url;
-          runAudit(urlInput.value);
+          if (s.data) {
+            // Instant render from local IndexedDB without any server lag!
+            currentAuditData = s.data;
+            const reportsPath = s.data.routing?.reports_path || `/reports/${s.session_slug || s.id}`;
+            window.history.pushState({ type: "report", slug: s.session_slug }, "", reportsPath);
+            renderDashboard(s.data);
+            resultsDashboard.classList.remove("hidden");
+            resultsDashboard.scrollIntoView({ behavior: "smooth", block: "start" });
+            showToast("Report loaded instantly from local storage!");
+          } else {
+            urlInput.value = s.url || s.final_url;
+            runAudit(urlInput.value);
+          }
         });
 
         historyListContainer.appendChild(item);
@@ -1496,6 +1859,54 @@ document.addEventListener("DOMContentLoaded", () => {
       historyListContainer.innerHTML = `<div class="text-danger" style="padding: 1rem;">Failed to load audit history.</div>`;
     }
   }
+
+  // Clear All History Handler
+  if (btnClearAllHistory) {
+    btnClearAllHistory.addEventListener("click", async () => {
+      const confirmed = await CustomModal.confirm(
+        "Clear Audit History",
+        "Are you sure you want to delete all saved website audit records from your browser storage?"
+      );
+      if (confirmed) {
+        await AuditHistoryDB.clearAll();
+        if (historyListContainer) {
+          historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">All audit history has been cleared.</div>`;
+        }
+        showToast("Local audit history cleared.");
+      }
+    });
+  }
+
+  /**
+   * Handle Initial Routing for Real URLs (/analyzing/... and /reports/...)
+   */
+  async function handleInitialRoute() {
+    const pathname = window.location.pathname;
+
+    if (pathname.startsWith("/reports/")) {
+      const sessionSlug = pathname.replace("/reports/", "").trim();
+      if (!sessionSlug) return;
+
+      const cached = await AuditHistoryDB.getAudit(sessionSlug);
+      if (cached) {
+        currentAuditData = cached;
+        renderDashboard(cached);
+        resultsDashboard.classList.remove("hidden");
+        showToast("Loaded saved report from browser storage.");
+        return;
+      }
+    } else if (pathname.startsWith("/analyzing/")) {
+      const sessionSlug = pathname.replace("/analyzing/", "").trim();
+      const parts = sessionSlug.split("-");
+      if (parts.length >= 2) {
+        const domain = parts[1].replace(/_/g, ".");
+        urlInput.value = `https://${domain}`;
+        runAudit(`https://${domain}`);
+      }
+    }
+  }
+
+  window.addEventListener("popstate", handleInitialRoute);
   async function exportAuditAsJson() {
     if (!currentAuditData) return;
     try {
@@ -1534,4 +1945,5 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   loadInitialEnvironment();
+  handleInitialRoute();
 });

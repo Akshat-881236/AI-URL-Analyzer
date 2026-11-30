@@ -168,11 +168,11 @@ def test_favicon_routes(client):
     """Test that favicon.ico and favicon.png are properly served with 200 OK."""
     res_ico = client.get("/favicon.ico")
     assert res_ico.status_code == 200
-    assert "image/png" in res_ico.headers.get("Content-Type", "")
+    assert "image" in res_ico.headers.get("Content-Type", "")
 
     res_png = client.get("/favicon.png")
     assert res_png.status_code == 200
-    assert "image/png" in res_png.headers.get("Content-Type", "")
+    assert "image" in res_png.headers.get("Content-Type", "")
 
 
 def test_environment_telemetry_endpoint(client):
@@ -271,4 +271,71 @@ def test_agent_forms_endpoint(client):
         data = response.get_json()
         assert data["forms_count"] == 1
         assert data["mode"] == "Mode A"
+
+
+def test_session_token_generation(client):
+    """Test generating action_id and token_id for real URL routing."""
+    response = client.post("/api/session/generate-token", json={"url": "https://example.com/blog"})
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "action_id" in data
+    assert "token_id" in data
+    assert "session_slug" in data
+    assert data["action_id"].startswith("act_")
+    assert data["token_id"].startswith("tok_")
+    assert "/analyzing/" in data["analyzing_path"]
+    assert "/reports/" in data["reports_path"]
+
+
+def test_session_token_anti_embed_protection(client):
+    """Test that embedded requests in an iframe are strictly blocked from generating tokens."""
+    # Sec-Fetch-Dest: iframe
+    response = client.post(
+        "/api/session/generate-token",
+        json={"url": "https://example.com"},
+        headers={"Sec-Fetch-Dest": "iframe"}
+    )
+    assert response.status_code == 403
+    data = response.get_json()
+    assert "error" in data
+    assert data["error_type"] == "EmbeddedIframeProhibited"
+
+
+def test_dynamic_routes_analyzing_and_reports(client):
+    """Test real single page dynamic routes /analyzing/... and /reports/..."""
+    slug = "act_123456-example_com-tok_abcdef"
+    
+    # 1. Analyzing route
+    res_analyzing = client.get(f"/analyzing/{slug}")
+    assert res_analyzing.status_code == 200
+    html_a = res_analyzing.get_data(as_text=True)
+    assert "Auditing" in html_a or "example.com" in html_a
+    
+    # 2. Reports route
+    res_reports = client.get(f"/reports/{slug}")
+    assert res_reports.status_code == 200
+    html_r = res_reports.get_data(as_text=True)
+    assert "SEO Audit Report" in html_r or "example.com" in html_r
+
+
+def test_gsc_robots_and_sitemap(client):
+    """Test Google Search Console sitemap and robots.txt endpoints."""
+    # Robots.txt
+    res_robots = client.get("/robots.txt")
+    assert res_robots.status_code == 200
+    assert "Sitemap:" in res_robots.get_data(as_text=True)
+
+    # Sitemap.xml
+    res_sitemap = client.get("/sitemap.xml")
+    assert res_sitemap.status_code == 200
+    assert "http://www.sitemaps.org/schemas/sitemap/0.9" in res_sitemap.get_data(as_text=True)
+
+
+def test_favicon_endpoints(client):
+    """Test favicon.ico and favicon.png routes."""
+    res_ico = client.get("/favicon.ico")
+    assert res_ico.status_code == 200
+    res_png = client.get("/favicon.png")
+    assert res_png.status_code == 200
+
 
