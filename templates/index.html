@@ -88,7 +88,11 @@
             </svg>
             <span class="btn-text-nav">Audit History</span>
           </button>
-          <button type="button" class="btn btn-outline btn-sm" id="btnDpgAuth" title="DPGNotes Account" aria-label="DPGNotes Account">
+          <button type="button" class="btn btn-outline btn-sm hidden nav-coins-pill" id="navDpgCoinsPill" title="DPGCoins Balance from DPGNotes" aria-label="DPGCoins Balance">
+            <span class="coin-dot" aria-hidden="true">🪙</span>
+            <span class="nav-coins-val" id="navDpgCoinsVal">0</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnDpgAuth" title="Authoring Dashboard Account" aria-label="Authoring Dashboard Account">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
               <circle cx="12" cy="7" r="4"></circle>
@@ -204,9 +208,32 @@
             <!-- Live Plan & Remaining Allowance Strip -->
             <div class="quota-status-bar" id="quotaStatusBar">
               <div class="quota-summary-text" id="quotaSummaryText">
-                Freemium: 3 Quick Checks &bull; 1 Full Site Review &bull; 5 Live Previews/mo (1/day)
+                Freemium: 3 Quick Checks &bull; 1 Full Site Review &bull; 5 Live Previews/mo, max 1/day
               </div>
               <button type="button" class="btn-link-quota" id="btnHeroUpgrade">Plans &amp; DPGNotes Sync</button>
+            </div>
+
+            <!-- Directly Visible Signed-In Authoring Dashboard Account & DPGCoins Strip -->
+            <div class="dpg-account-strip hidden" id="dpgAccountStrip">
+              <div class="dpg-strip-left">
+                <span class="dpg-strip-avatar" id="dpgStripInitials">DP</span>
+                <div class="dpg-strip-info">
+                  <div class="dpg-strip-name-row">
+                    <strong id="dpgStripName">Contributor</strong>
+                    <span class="dpg-strip-verified">Authoring Account</span>
+                  </div>
+                  <div class="dpg-strip-email" id="dpgStripEmail">user@example.com</div>
+                </div>
+              </div>
+              <div class="dpg-strip-right">
+                <div class="dpg-coins-badge" id="dpgStripCoinsBadge" title="Live DPGCoins Wallet Balance">
+                  <span aria-hidden="true">🪙</span>
+                  <strong id="dpgStripCoins">0</strong>
+                  <span>DPGCoins</span>
+                </div>
+                <a href="https://dpgnotes.web.app/dashboard.html" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-xs" bypass-modal="true">Authoring Dashboard</a>
+                <button type="button" class="btn btn-primary btn-xs" id="btnStripUpgrade">Plans</button>
+              </div>
             </div>
           </form>
 
@@ -1249,7 +1276,7 @@
           </p>
 
           <button type="button" class="btn btn-primary btn-full" id="btnDpgSsoPopup">
-            Sign In with DPGNotes (Single Sign-On)
+            Sign In with DPGNotes
           </button>
 
           <div class="auth-divider"><span>or enter DPGNotes credentials directly</span></div>
@@ -1406,9 +1433,9 @@
             <input type="hidden" id="manualPlanInputId" value="go">
             <div class="auth-inline-row">
               <input type="text" id="manualUtrInput" class="auth-input" placeholder="UPI Transaction ID / UTR Number *" required>
-              <input type="text" id="manualContactInput" class="auth-input" placeholder="Sender Phone / WhatsApp (Optional)">
+              <input type="text" id="manualContactInput" class="auth-input" placeholder="Sender Phone or WhatsApp">
             </div>
-            <input type="text" id="manualNotesInput" class="auth-input" placeholder="Optional note (e.g. GPay / PhonePe reference)">
+            <input type="text" id="manualNotesInput" class="auth-input" placeholder="Payment app reference or note">
             <button type="submit" class="btn btn-primary btn-sm" id="btnSubmitManualPlan">Submit Proof for Admin Approval</button>
           </form>
         </div>

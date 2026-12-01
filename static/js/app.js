@@ -624,19 +624,47 @@ document.addEventListener("DOMContentLoaded", () => {
       const msg = `${plan.name}: ${rem.quick ?? 0} Quick \u2022 ${rem.deep ?? 0} Full \u2022 ${rem.live ?? 0} Live remaining today (${plan.daysRemaining || 30}d left)`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = plan.name.replace(" Plan", "");
-      if (planCurTitle) planCurTitle.textContent = `${plan.name} (Active)`;
+      if (planCurTitle) planCurTitle.textContent = `${plan.name} \u2022 Active`;
       if (planCurSub) planCurSub.textContent = msg;
     } else {
-      const msg = `Freemium: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live this month (${rem.liveToday ?? 1}/1 today)`;
+      const msg = `Freemium: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live this month \u2022 ${rem.liveToday ?? 1}/1 today`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = "Plans";
       if (planCurTitle) planCurTitle.textContent = "Freemium Plan";
       if (planCurSub) planCurSub.textContent = msg;
     }
 
+    const navCoinsPill = document.getElementById("navDpgCoinsPill");
+    const navCoinsVal = document.getElementById("navDpgCoinsVal");
+    const accountStrip = document.getElementById("dpgAccountStrip");
+
     if (dpgSessionToken && dpgUserProfile) {
-      if (navAuthLabel) navAuthLabel.textContent = dpgUserProfile.name ? dpgUserProfile.name.split(" ")[0] : "Account";
-      if (planCoinsPill) planCoinsPill.textContent = `${Number(dpgUserProfile.dpgCoins || 0).toLocaleString()} DPGCoins`;
+      const formattedCoins = Number(dpgUserProfile.dpgCoins || 0).toLocaleString();
+      const firstName = dpgUserProfile.name ? dpgUserProfile.name.split(" ")[0] : "Account";
+      const initials = (dpgUserProfile.name || dpgUserProfile.email || "DP")
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((s) => s[0].toUpperCase())
+        .join("") || "DP";
+
+      if (navAuthLabel) navAuthLabel.textContent = firstName;
+      if (navCoinsPill) navCoinsPill.classList.remove("hidden");
+      if (navCoinsVal) navCoinsVal.textContent = formattedCoins;
+      if (planCoinsPill) planCoinsPill.textContent = `${formattedCoins} DPGCoins`;
+
+      if (accountStrip) {
+        accountStrip.classList.remove("hidden");
+        const initEl = document.getElementById("dpgStripInitials");
+        const sNameEl = document.getElementById("dpgStripName");
+        const sEmailEl = document.getElementById("dpgStripEmail");
+        const sCoinsEl = document.getElementById("dpgStripCoins");
+        if (initEl) initEl.textContent = initials;
+        if (sNameEl) sNameEl.textContent = dpgUserProfile.name || "Contributor";
+        if (sEmailEl) sEmailEl.textContent = dpgUserProfile.studentId ? `${dpgUserProfile.email} \u2022 ${dpgUserProfile.studentId}` : (dpgUserProfile.email || "");
+        if (sCoinsEl) sCoinsEl.textContent = formattedCoins;
+      }
+
       document.getElementById("dpgLoggedOutView")?.classList.add("hidden");
       document.getElementById("dpgLoggedInView")?.classList.remove("hidden");
       const nameEl = document.getElementById("dpgProfileName");
@@ -645,10 +673,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const tierEl = document.getElementById("dpgProfileTierBadge");
       if (nameEl) nameEl.textContent = dpgUserProfile.name || "DPGNotes Contributor";
       if (emailEl) emailEl.textContent = dpgUserProfile.email || "";
-      if (coinsEl) coinsEl.textContent = Number(dpgUserProfile.dpgCoins || 0).toLocaleString();
+      if (coinsEl) coinsEl.textContent = formattedCoins;
       if (tierEl) tierEl.textContent = plan.name || "Freemium";
     } else {
       if (navAuthLabel) navAuthLabel.textContent = "Sign In";
+      if (navCoinsPill) navCoinsPill.classList.add("hidden");
+      if (accountStrip) accountStrip.classList.add("hidden");
       if (planCoinsPill) planCoinsPill.textContent = "Sign in to use DPGCoins";
       document.getElementById("dpgLoggedOutView")?.classList.remove("hidden");
       document.getElementById("dpgLoggedInView")?.classList.add("hidden");
@@ -743,6 +773,9 @@ document.addEventListener("DOMContentLoaded", () => {
   btnDpgAuth?.addEventListener("click", openDpgAuthModal);
   btnQuotaPlan?.addEventListener("click", openPlanUpgradeModal);
   btnHeroUpgrade?.addEventListener("click", openPlanUpgradeModal);
+  document.getElementById("navDpgCoinsPill")?.addEventListener("click", openPlanUpgradeModal);
+  document.getElementById("btnStripUpgrade")?.addEventListener("click", openPlanUpgradeModal);
+  document.getElementById("dpgStripCoinsBadge")?.addEventListener("click", openPlanUpgradeModal);
   document.getElementById("btnOpenUpgradeFromAccount")?.addEventListener("click", () => {
     dpgAuthModal?.classList.add("hidden");
     openPlanUpgradeModal();
@@ -756,7 +789,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const ssoUrl = `${webBase}/auth-layer.html?sso_app=ai-url-analyzer&sso_origin=${encodeURIComponent(window.location.origin)}`;
     const popup = window.open(ssoUrl, "dpgnotes_sso", "width=520,height=680,menubar=no,toolbar=no");
     if (!popup) {
-      CustomModal.alert("Popup Blocked", "Please allow popups for this site to sign in with DPGNotes Single Sign-On, or sign in directly below using your Email/Student ID and Password.");
+      CustomModal.alert("Popup Blocked", "Please allow popups for this site to sign in with DPGNotes, or enter your DPGNotes email and password directly.");
     }
   });
 
@@ -764,12 +797,21 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!event.data || event.data.type !== "DPGNOTES_SSO_TOKEN" || !event.data.idToken) return;
     const { ok, data } = await dpgProxyFetch("api/url-analyzer/auth/sso-exchange", {
       method: "POST",
-      body: JSON.stringify({ idToken: event.data.idToken })
+      body: JSON.stringify({
+        idToken: event.data.idToken,
+        ssoHint: {
+          uid: event.data.uid || "",
+          email: event.data.email || "",
+          name: event.data.name || "",
+          studentId: event.data.studentId || "",
+          dpgCoins: event.data.dpgCoins ?? 0
+        }
+      })
     });
     if (ok && data.success) {
       await completeDpgLoginSuccess(data);
     } else {
-      CustomModal.alert("Sign-In Failed", data.error || "Could not verify DPGNotes SSO token.");
+      CustomModal.alert("Sign-In Failed", data.error || "Could not verify DPGNotes sign-in token.");
     }
   });
 
@@ -815,15 +857,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const stEl = document.getElementById("dpgForgotStatus");
     if (!idVal) return;
     if (stEl) { stEl.className = "auth-error-msg"; stEl.textContent = "Resolving DPGNotes account..."; stEl.classList.remove("hidden"); }
-    const resId = await dpgProxyFetch("api/auth/resolve-identifier", {
-      method: "POST",
-      body: JSON.stringify({ identifier: idVal })
-    });
-    if (!resId.ok || !resId.data.found) {
-      if (stEl) stEl.textContent = resId.data?.error || "Account not found.";
-      return;
+    if (idVal.includes("@")) {
+      resolvedRecoveryEmail = idVal.toLowerCase();
+    } else {
+      const resId = await dpgProxyFetch("api/auth/resolve-identifier", {
+        method: "POST",
+        body: JSON.stringify({ identifier: idVal })
+      });
+      if (!resId.ok || !resId.data.found) {
+        if (stEl) stEl.textContent = resId.data?.error || "Account lookup unavailable. Try entering your email address directly.";
+        return;
+      }
+      resolvedRecoveryEmail = resId.data.email;
     }
-    resolvedRecoveryEmail = resId.data.email;
     const otpRes = await dpgProxyFetch("api/auth/send-otp", {
       method: "POST",
       body: JSON.stringify({ email: resolvedRecoveryEmail, purpose: "recovery", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })

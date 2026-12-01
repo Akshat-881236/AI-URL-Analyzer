@@ -533,11 +533,51 @@ def test_freemium_guest_quotas_and_dpgnotes_config(client):
 
 
 def test_responsive_header_buttons_and_modals_present(client):
-    """Verify icon-nav buttons, DPGNotes account modal, and Plans modal markers exist cleanly."""
+    """Verify icon-nav buttons, DPGNotes account strip, coins pill, and modals exist cleanly."""
     res = client.get("/")
     assert res.status_code == 200
     html = res.get_data(as_text=True)
-    for marker in ['id="btnDpgAuth"', 'id="btnQuotaPlan"', 'id="btnNavHistory"', 'id="btnScrollAudit"', 'class="btn-text-nav"', 'id="dpgAuthModal"', 'id="planUpgradeModal"']:
+    for marker in [
+        'id="btnDpgAuth"',
+        'id="navDpgCoinsPill"',
+        'id="dpgAccountStrip"',
+        'id="dpgStripCoins"',
+        'id="btnQuotaPlan"',
+        'id="btnNavHistory"',
+        'id="btnScrollAudit"',
+        'class="btn-text-nav"',
+        'id="dpgAuthModal"',
+        'id="planUpgradeModal"',
+    ]:
         assert marker in html
+    assert "Sign In with DPGNotes (Single Sign-On)" not in html
+
+
+@patch("services.dpgnotes_bridge.requests.post")
+@patch("services.dpgnotes_bridge.requests.request")
+def test_dpgnotes_login_and_sso_fallback_when_render_404(mock_req, mock_post, client):
+    """If Render returns 404, bridge seamlessly verifies Firebase Auth & exposes DPGCoins cleanly."""
+    mock_render_404 = type("Resp", (), {"status_code": 404, "json": lambda self: {"error": "Endpoint not found"}, "text": "404"})()
+    mock_req.return_value = mock_render_404
+
+    mock_fb_ok = type("Resp", (), {
+        "ok": True,
+        "status_code": 200,
+        "text": "{}",
+        "json": lambda self: {
+            "users": [{"localId": "uid_test_123", "email": "akshatpsd2005@gmail.com", "displayName": "Akshat"}]
+        }
+    })()
+    mock_post.return_value = mock_fb_ok
+
+    with patch("services.dpgnotes_bridge._fs_get_doc", return_value=(200, {"name": "Akshat Prasad", "email": "akshatpsd2005@gmail.com", "dpgCoins": 21489})), \
+         patch("services.dpgnotes_bridge._fs_query_audits", return_value=[]):
+        res = client.post("/api/dpgnotes/proxy/api/url-analyzer/auth/sso-exchange", json={"idToken": "fake_fb_token"})
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["success"] is True
+        assert body["user"]["name"] == "Akshat Prasad"
+        assert body["user"]["dpgCoins"] == 21489
+        assert body["token"].startswith("ua2.")
 
 
