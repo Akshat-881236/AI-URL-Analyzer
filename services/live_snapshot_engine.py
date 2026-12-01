@@ -224,22 +224,55 @@ class LiveSnapshotEngine:
         self.expected_snapshots = max(1, int(round(observation_seconds / interval_seconds)))  # 15
 
     @staticmethod
+    def _load_clean_font(size: int, bold: bool = False):
+        """Loads a crisp TrueType font at requested pixel size with cross-platform fallbacks."""
+        from PIL import ImageFont
+
+        candidates = (
+            [
+                "segoeuib.ttf",
+                "arialbd.ttf",
+                "DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            ]
+            if bold
+            else [
+                "segoeui.ttf",
+                "arial.ttf",
+                "DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            ]
+        )
+        for font_path in candidates:
+            try:
+                return ImageFont.truetype(font_path, size=size)
+            except Exception:
+                continue
+        try:
+            return ImageFont.load_default(size=size)
+        except TypeError:
+            return ImageFont.load_default()
+
+    @staticmethod
     def _compress_screenshot(raw_png_or_jpeg: bytes) -> str:
-        """Converts raw Playwright screenshot bytes into compact base64 JPEG data URL."""
+        """Converts raw Playwright screenshot bytes into crisp high-detail JPEG data URL."""
         try:
             from PIL import Image
             img = Image.open(io.BytesIO(raw_png_or_jpeg)).convert("RGB")
-            img.thumbnail((960, 600))
+            img.thumbnail((1152, 720), Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS)
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=58, optimize=True)
+            img.save(buf, format="JPEG", quality=82, optimize=True, subsampling=0)
             encoded = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/jpeg;base64,{encoded}"
         except Exception:
             encoded = base64.b64encode(raw_png_or_jpeg).decode("ascii")
             return f"data:image/png;base64,{encoded}"
 
-    @staticmethod
+    @classmethod
     def _render_virtual_viewport_jpeg(
+        cls,
         url: str,
         title: str,
         description: str,
@@ -253,97 +286,94 @@ class LiveSnapshotEngine:
         link_count: int,
     ) -> str:
         """
-        Renders a clean virtual viewport preview image on the backend using Pillow
-        when a full Chromium binary is unavailable in serverless environments.
+        Renders a clean virtual viewport preview image on the backend using crisp TrueType
+        fonts without duplicating browser chrome inside the stage.
         """
         try:
-            from PIL import Image, ImageDraw, ImageFont
+            from PIL import Image, ImageDraw
 
-            width, height = 900, 520
+            width, height = 1120, 660
             img = Image.new("RGB", (width, height), color=(248, 250, 252))
             draw = ImageDraw.Draw(img)
 
-            font_lg = ImageFont.load_default()
-            font_md = ImageFont.load_default()
-            font_sm = ImageFont.load_default()
+            font_xl = cls._load_clean_font(26, bold=True)
+            font_md = cls._load_clean_font(16, bold=False)
+            font_sm = cls._load_clean_font(14, bold=False)
+            font_xs = cls._load_clean_font(13, bold=True)
 
-            # Virtual browser top chrome
-            draw.rectangle([(0, 0), (width, 44)], fill=(15, 23, 42))
-            draw.ellipse([(14, 15), (26, 27)], fill=(239, 68, 68))
-            draw.ellipse([(32, 15), (44, 27)], fill=(245, 158, 11))
-            draw.ellipse([(50, 15), (62, 27)], fill=(34, 197, 94))
-
-            # Address bar
-            draw.rounded_rectangle([(80, 9), (745, 35)], radius=6, fill=(30, 41, 59))
-            short_url = (url[:82] + "...") if len(url) > 85 else url
-            draw.text((92, 16), short_url, fill=(226, 232, 240), font=font_sm)
-
-            # Status pill in top-right
-            status_color = (22, 163, 74) if ready_state == "complete" else (217, 119, 6)
-            draw.rounded_rectangle([(758, 10), (886, 34)], radius=6, fill=status_color)
-            draw.text((770, 16), f"{elapsed_sec:.0f}s | Frame {snap_num}/{total_snaps}", fill=(255, 255, 255), font=font_sm)
-
-            # Progress hairline
+            # Subtle top progress bar across clean page canvas
             pct = snap_num / max(1, total_snaps)
-            draw.rectangle([(0, 44), (int(width * pct), 48)], fill=(99, 102, 241))
+            draw.rectangle([(0, 0), (width, 5)], fill=(226, 232, 240))
+            draw.rectangle([(0, 0), (max(14, int(width * pct)), 5)], fill=(79, 70, 229))
 
-            # Main page card inside virtual background
-            draw.rounded_rectangle([(28, 68), (872, 492)], radius=10, fill=(255, 255, 255), outline=(226, 232, 240), width=1)
+            # Clean page surface card
+            draw.rounded_rectangle([(32, 24), (width - 32, height - 24)], radius=14, fill=(255, 255, 255), outline=(226, 232, 240), width=2)
+
+            # Header inside canvas
+            draw.text((64, 46), "LIVE RENDERED PAGE PREVIEW", fill=(79, 70, 229), font=font_xs)
+            badge_bg = (220, 252, 231) if ready_state == "complete" else ((254, 243, 199) if ready_state == "interactive" else (226, 232, 240))
+            badge_fg = (22, 101, 52) if ready_state == "complete" else ((146, 64, 14) if ready_state == "interactive" else (71, 85, 105))
+            status_label = f"{elapsed_sec:.0f}s  •  Frame {snap_num}/{total_snaps}  •  {ready_state.title()}"
+            draw.rounded_rectangle([(width - 370, 40), (width - 60, 72)], radius=14, fill=badge_bg)
+            draw.text((width - 352, 48), status_label, fill=badge_fg, font=font_xs)
 
             y = 88
-            # Title banner
-            draw.text((48, y), "PAGE PREVIEW", fill=(99, 102, 241), font=font_sm)
-            y += 18
-            for line in textwrap.wrap(title or "Loading page...", width=85)[:2]:
-                draw.text((48, y), line, fill=(15, 23, 42), font=font_lg)
-                y += 18
+            display_title = (title or "").strip() or url
+            for line in textwrap.wrap(display_title, width=62)[:2]:
+                draw.text((64, y), line, fill=(15, 23, 42), font=font_xl)
+                y += 34
 
-            y += 6
-            draw.line([(48, y), (852, y)], fill=(241, 245, 249), width=1)
-            y += 14
+            short_url = (url[:88] + "...") if len(url) > 90 else url
+            draw.text((64, y), short_url, fill=(100, 116, 139), font=font_sm)
+            y += 28
+
+            draw.line([(64, y), (width - 64, y)], fill=(226, 232, 240), width=2)
+            y += 20
 
             if ready_state == "loading":
-                draw.rounded_rectangle([(48, y), (852, y + 60)], radius=8, fill=(241, 245, 249))
-                draw.text((64, y + 22), "Loading initial page content and resources...", fill=(100, 116, 139), font=font_md)
+                draw.rounded_rectangle([(64, y), (width - 64, y + 84)], radius=10, fill=(241, 245, 249))
+                draw.text((88, y + 30), "Waiting for page scripts and layout content to finish loading...", fill=(71, 85, 105), font=font_md)
             else:
                 if description:
-                    for line in textwrap.wrap(description, width=96)[:3]:
-                        draw.text((48, y), line, fill=(71, 85, 105), font=font_sm)
-                        y += 16
-                    y += 10
+                    for line in textwrap.wrap(description, width=82)[:3]:
+                        draw.text((64, y), line, fill=(51, 65, 85), font=font_md)
+                        y += 24
+                    y += 12
 
                 # Headings preview
                 if headings:
-                    draw.text((48, y), "VISIBLE SECTIONS", fill=(100, 116, 139), font=font_sm)
-                    y += 18
+                    draw.text((64, y), "VISIBLE SECTIONS", fill=(79, 70, 229), font=font_xs)
+                    y += 24
                     visible_h = headings[:4] if ready_state == "complete" else headings[:2]
                     for h in visible_h:
-                        draw.rounded_rectangle([(48, y), (852, y + 26)], radius=5, fill=(248, 250, 252), outline=(226, 232, 240))
-                        draw.text((60, y + 7), (h[:95] + "...") if len(h) > 95 else h, fill=(30, 41, 59), font=font_sm)
-                        y += 32
+                        if y > 470:
+                            break
+                        draw.rounded_rectangle([(64, y), (width - 64, y + 38)], radius=8, fill=(248, 250, 252), outline=(226, 232, 240), width=1)
+                        draw.text((80, y + 10), (h[:82] + "...") if len(h) > 84 else h, fill=(30, 41, 59), font=font_sm)
+                        y += 46
                     y += 8
 
                 # Content excerpt
-                if snippets and y < 410:
-                    draw.text((48, y), "CONTENT SNAPSHOT", fill=(100, 116, 139), font=font_sm)
-                    y += 18
-                    for line in textwrap.wrap(snippets[0], width=96)[:4]:
-                        if y > 440:
+                if snippets and y < 525:
+                    draw.text((64, y), "CONTENT SNAPSHOT", fill=(100, 116, 139), font=font_xs)
+                    y += 22
+                    for line in textwrap.wrap(" ".join(snippets[:2]), width=84)[:4]:
+                        if y > 565:
                             break
-                        draw.text((48, y), line, fill=(51, 65, 85), font=font_sm)
-                        y += 16
+                        draw.text((64, y), line, fill=(71, 85, 105), font=font_sm)
+                        y += 22
 
             # Bottom bar inside card
-            draw.line([(48, 456), (852, 456)], fill=(241, 245, 249), width=1)
+            draw.line([(64, height - 68), (width - 64, height - 68)], fill=(226, 232, 240), width=1)
             draw.text(
-                (48, 466),
-                f"Elements: {elem_count}   |   Links: {link_count}   |   Status: {ready_state.title()}",
+                (64, height - 52),
+                f"Page Elements: {elem_count}   |   Links: {link_count}   |   State: {ready_state.title()}",
                 fill=(100, 116, 139),
                 font=font_sm,
             )
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=75)
+            img.save(buf, format="JPEG", quality=84, optimize=True, subsampling=0)
             encoded = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/jpeg;base64,{encoded}"
         except Exception as exc:
@@ -518,27 +548,58 @@ class LiveSnapshotEngine:
                 console_errors: List[str] = []
                 page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
-                # Load page without blocking on infinite streaming sockets
-                page.goto(url, timeout=25000, wait_until="domcontentloaded")
+                # Resilient slow-network navigation: start capturing immediately at commit
+                try:
+                    page.goto(url, timeout=45000, wait_until="commit")
+                except Exception as nav_err:
+                    logger.warning(f"Slow network navigation warning for {url}: {nav_err}")
 
                 for i in range(1, self.expected_snapshots + 1):
                     iter_start = time.time()
                     elapsed = round((i - 1) * self.interval_seconds, 1)
 
-                    metrics = page.evaluate("""() => ({
-                        title: document.title || '',
-                        readyState: document.readyState || 'loading',
-                        elements: document.querySelectorAll('*').length,
-                        scripts: document.querySelectorAll('script').length,
-                        styles: document.querySelectorAll('link[rel="stylesheet"]').length,
-                        images: document.querySelectorAll('img').length,
-                        links: document.querySelectorAll('a').length,
-                        forms: document.querySelectorAll('form').length,
-                        bodyLen: (document.body?.innerText || '').length
-                    })""")
+                    try:
+                        metrics = page.evaluate("""() => ({
+                            title: document.title || '',
+                            readyState: document.readyState || 'loading',
+                            elements: document.querySelectorAll('*').length,
+                            scripts: document.querySelectorAll('script').length,
+                            styles: document.querySelectorAll('link[rel="stylesheet"]').length,
+                            images: document.querySelectorAll('img').length,
+                            links: document.querySelectorAll('a').length,
+                            forms: document.querySelectorAll('form').length,
+                            bodyLen: (document.body?.innerText || '').length
+                        })""")
+                    except Exception:
+                        metrics = {
+                            "title": "Loading Page...",
+                            "readyState": "loading",
+                            "elements": 0,
+                            "scripts": 0,
+                            "styles": 0,
+                            "images": 0,
+                            "links": 0,
+                            "forms": 0,
+                            "bodyLen": 0,
+                        }
 
-                    raw_shot = page.screenshot(type="jpeg", quality=62)
-                    shot_b64 = self._compress_screenshot(raw_shot)
+                    try:
+                        raw_shot = page.screenshot(type="jpeg", quality=82, timeout=15000)
+                        shot_b64 = self._compress_screenshot(raw_shot)
+                    except Exception:
+                        shot_b64 = self._render_virtual_viewport_jpeg(
+                            url=url,
+                            title=metrics.get("title") or "Loading Page...",
+                            description="",
+                            headings=[],
+                            snippets=[],
+                            ready_state=metrics.get("readyState") or "loading",
+                            snap_num=i,
+                            total_snaps=self.expected_snapshots,
+                            elapsed_sec=elapsed,
+                            elem_count=metrics.get("elements", 0),
+                            link_count=metrics.get("links", 0),
+                        )
                     sig_payload = f"{metrics['title']}|{metrics['elements']}|{metrics['links']}|{metrics['bodyLen']}|{metrics['readyState']}"
                     snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
                     mutated = 0 if i == 1 else (1 if snap_hash != snapshots[-1].merkle_root_hash else 0)

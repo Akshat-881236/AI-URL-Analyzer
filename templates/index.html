@@ -75,17 +75,30 @@
             <span class="pulse-dot"></span>
             <span class="engine-label">Ready</span>
           </div>
-          <button type="button" class="btn btn-outline btn-sm hidden" id="btnNavHistory">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn btn-outline btn-sm" id="btnQuotaPlan" title="Plan & Quota Status" aria-label="Plan and Quota Status">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <span class="btn-text-nav" id="navPlanLabel">Plans</span>
+          </button>
+          <button type="button" class="btn btn-outline btn-sm hidden" id="btnNavHistory" title="Audit History" aria-label="Audit History">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"></circle>
               <polyline points="12 6 12 12 16 14"></polyline>
             </svg>
             <span class="btn-text-nav">Audit History</span>
           </button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btnScrollAudit">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="btn btn-outline btn-sm" id="btnDpgAuth" title="DPGNotes Account" aria-label="DPGNotes Account">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            <span class="btn-text-nav" id="navAuthLabel">Sign In</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnScrollAudit" title="New Audit" aria-label="New Audit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"></circle>
-              <polyline points="12 16 16 12 12 8"></polyline>
+              <line x1="12" y1="8" x2="12" y2="16"></line>
               <line x1="8" y1="12" x2="16" y2="12"></line>
             </svg>
             <span class="btn-text-nav">New Audit</span>
@@ -186,6 +199,14 @@
                   <span class="mode-time">~20–35s</span>
                 </label>
               </div>
+            </div>
+
+            <!-- Live Plan & Remaining Allowance Strip -->
+            <div class="quota-status-bar" id="quotaStatusBar">
+              <div class="quota-summary-text" id="quotaSummaryText">
+                Freemium: 3 Quick Checks &bull; 1 Full Site Review &bull; 5 Live Previews/mo (1/day)
+              </div>
+              <button type="button" class="btn-link-quota" id="btnHeroUpgrade">Plans &amp; DPGNotes Sync</button>
             </div>
           </form>
 
@@ -1206,6 +1227,191 @@
           <span>Proceed to Website</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DPGNotes Sign-In, Password Reset (OTP) & Account Modal -->
+  <div class="modal-backdrop hidden" id="dpgAuthModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog auth-modal-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title" id="dpgAuthModalTitle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+          DPGNotes Account &amp; Cloud Sync
+        </h4>
+        <button type="button" class="modal-close-btn" id="btnCloseDpgAuth">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- View A: Logged Out (Sign In + Forgot Password) -->
+        <div id="dpgLoggedOutView">
+          <p class="modal-subtitle">
+            Sign in with your verified DPGNotes account to sync saved audit history with your Contributor Dashboard and unlock 30-day Go, Pro, or Plus plans.
+          </p>
+
+          <button type="button" class="btn btn-primary btn-full" id="btnDpgSsoPopup">
+            Sign In with DPGNotes (Single Sign-On)
+          </button>
+
+          <div class="auth-divider"><span>or enter DPGNotes credentials directly</span></div>
+
+          <form id="dpgLoginForm" class="auth-form">
+            <label class="auth-label" for="dpgLoginIdentifier">DPGNotes Email or Student / Employee ID</label>
+            <input type="text" id="dpgLoginIdentifier" class="auth-input" placeholder="you@example.com or Student ID" required autocomplete="username">
+
+            <label class="auth-label" for="dpgLoginPassword">Password</label>
+            <input type="password" id="dpgLoginPassword" class="auth-input" placeholder="Enter your DPGNotes password" required autocomplete="current-password">
+
+            <div class="auth-error-msg hidden" id="dpgLoginError"></div>
+
+            <div class="auth-form-actions">
+              <button type="button" class="btn-text-link" id="btnShowDpgForgot">Forgot password? Reset via Email OTP</button>
+              <button type="submit" class="btn btn-secondary btn-sm" id="btnDpgLoginSubmit">Verify &amp; Sign In</button>
+            </div>
+          </form>
+
+          <form id="dpgForgotForm" class="auth-form hidden">
+            <div class="auth-step-note">Reset your DPGNotes password using your verified account email OTP.</div>
+            <label class="auth-label" for="dpgForgotIdentifier">DPGNotes Email or Student / Employee ID</label>
+            <div class="auth-inline-row">
+              <input type="text" id="dpgForgotIdentifier" class="auth-input" placeholder="Email or Student ID" required>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnSendRecoveryOtp">Send OTP</button>
+            </div>
+
+            <div id="dpgOtpResetStep2" class="hidden">
+              <label class="auth-label" for="dpgRecoveryOtp">6-Digit Email OTP</label>
+              <input type="text" id="dpgRecoveryOtp" class="auth-input" maxlength="6" placeholder="123456">
+
+              <label class="auth-label" for="dpgNewPassword">New Password</label>
+              <input type="password" id="dpgNewPassword" class="auth-input" minlength="6" placeholder="At least 6 characters">
+
+              <button type="submit" class="btn btn-primary btn-sm" id="btnCompleteOtpReset">Verify OTP &amp; Update Password</button>
+            </div>
+
+            <div class="auth-error-msg hidden" id="dpgForgotStatus"></div>
+            <button type="button" class="btn-text-link" id="btnBackToDpgLogin">&larr; Back to Password Sign In</button>
+          </form>
+        </div>
+
+        <!-- View B: Logged In Profile -->
+        <div id="dpgLoggedInView" class="hidden">
+          <div class="dpg-profile-card">
+            <div class="dpg-profile-top">
+              <div>
+                <div class="dpg-profile-name" id="dpgProfileName">Contributor</div>
+                <div class="dpg-profile-email" id="dpgProfileEmail">user@example.com</div>
+              </div>
+              <span class="dpg-verified-badge" id="dpgProfileTierBadge">Freemium</span>
+            </div>
+            <div class="dpg-profile-stats">
+              <div class="dpg-stat-box">
+                <span class="dpg-stat-k">DPGCoins Wallet</span>
+                <strong class="dpg-stat-v" id="dpgProfileCoins">0</strong>
+              </div>
+              <div class="dpg-stat-box">
+                <span class="dpg-stat-k">Cloud Sync</span>
+                <strong class="dpg-stat-v">Connected</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="dpg-account-actions">
+            <button type="button" class="btn btn-primary btn-sm" id="btnOpenUpgradeFromAccount">Manage Plan &amp; Upgrades</button>
+            <a href="https://dpgnotes.web.app/dashboard.html" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm" bypass-modal="true">DPGNotes Dashboard &rarr;</a>
+            <button type="button" class="btn btn-outline btn-sm text-danger" id="btnDpgSignOut">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Plan Upgrade & DPGCoins / Manual UPI Checkout Modal -->
+  <div class="modal-backdrop hidden" id="planUpgradeModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog plan-modal-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+          Audit Quotas &amp; 30-Day Plans
+        </h4>
+        <button type="button" class="modal-close-btn" id="btnClosePlanModal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="plan-current-banner" id="planCurrentBanner">
+          <div>
+            <strong id="planCurrentTitle">Freemium Plan</strong>
+            <div class="plan-current-sub" id="planCurrentSub">3 Quick Checks/mo &bull; 1 Full Review/mo &bull; 5 Live Previews/mo (1/day)</div>
+          </div>
+          <div class="plan-coins-pill" id="planCoinsPill">Guest Mode</div>
+        </div>
+
+        <p class="modal-subtitle">
+          1 INR = 800 DPGCoins. Paying with DPGCoins activates your 30-day plan automatically right away. Manual INR transfers via official UPI are approved by the DPGNotes admin team.
+        </p>
+
+        <div class="plans-cards-grid">
+          <div class="plan-tier-card">
+            <div class="plan-tier-name">Go Plan</div>
+            <div class="plan-tier-price">&#8377;99 <span>/ 79,200 DPGCoins</span></div>
+            <ul class="plan-tier-features">
+              <li>5 Quick Checks / day</li>
+              <li>1 Live Preview / day</li>
+              <li>3 Full Site Reviews / day</li>
+              <li>30 Days Validity</li>
+            </ul>
+            <div class="plan-tier-btns">
+              <button type="button" class="btn btn-primary btn-xs btn-buy-coins" data-plan="go">Pay with DPGCoins</button>
+              <button type="button" class="btn btn-outline btn-xs btn-buy-manual" data-plan="go">Manual &#8377;99 UPI</button>
+            </div>
+          </div>
+
+          <div class="plan-tier-card featured">
+            <div class="plan-tier-name">Pro Plan</div>
+            <div class="plan-tier-price">&#8377;199 <span>/ 1,59,200 DPGCoins</span></div>
+            <ul class="plan-tier-features">
+              <li>15 Quick Checks / day</li>
+              <li>5 Live Previews / day</li>
+              <li>8 Full Site Reviews / day</li>
+              <li>30 Days Validity</li>
+            </ul>
+            <div class="plan-tier-btns">
+              <button type="button" class="btn btn-primary btn-xs btn-buy-coins" data-plan="pro">Pay with DPGCoins</button>
+              <button type="button" class="btn btn-outline btn-xs btn-buy-manual" data-plan="pro">Manual &#8377;199 UPI</button>
+            </div>
+          </div>
+
+          <div class="plan-tier-card">
+            <div class="plan-tier-name">Plus Plan</div>
+            <div class="plan-tier-price">&#8377;399 <span>/ 3,19,200 DPGCoins</span></div>
+            <ul class="plan-tier-features">
+              <li>25 Quick Checks / day</li>
+              <li>10 Live Previews / day</li>
+              <li>14 Full Site Reviews / day</li>
+              <li>30 Days Validity</li>
+            </ul>
+            <div class="plan-tier-btns">
+              <button type="button" class="btn btn-primary btn-xs btn-buy-coins" data-plan="plus">Pay with DPGCoins</button>
+              <button type="button" class="btn btn-outline btn-xs btn-buy-manual" data-plan="plus">Manual &#8377;399 UPI</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="manualPlanCheckoutBox" class="manual-checkout-box hidden">
+          <div class="manual-checkout-head">
+            <strong id="manualPlanTitle">Submit Manual UPI Payment Details</strong>
+            <button type="button" class="btn-text-link" id="btnHideManualCheckout">Close</button>
+          </div>
+          <p class="manual-checkout-note">
+            Send payment to official DPGNotes channel &mdash; UPI: <code>9953854901@ybl</code> or Phone: <code>9953854901</code>. You can also send payment proof via email to <code>akshatpsd2005@gmail.com</code> or <code>its.akshatnetworkhub23@gmail.com</code>.
+          </p>
+          <form id="manualPlanForm" class="auth-form">
+            <input type="hidden" id="manualPlanInputId" value="go">
+            <div class="auth-inline-row">
+              <input type="text" id="manualUtrInput" class="auth-input" placeholder="UPI Transaction ID / UTR Number *" required>
+              <input type="text" id="manualContactInput" class="auth-input" placeholder="Sender Phone / WhatsApp (Optional)">
+            </div>
+            <input type="text" id="manualNotesInput" class="auth-input" placeholder="Optional note (e.g. GPay / PhonePe reference)">
+            <button type="submit" class="btn btn-primary btn-sm" id="btnSubmitManualPlan">Submit Proof for Admin Approval</button>
+          </form>
+        </div>
       </div>
     </div>
   </div>

@@ -148,6 +148,21 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     },
 
+    async deleteAudit(sessionSlug) {
+      try {
+        const db = await this.open();
+        if (!db || !sessionSlug) return false;
+        const tx = db.transaction(this.STORE_NAME, "readwrite");
+        tx.objectStore(this.STORE_NAME).delete(sessionSlug);
+        return new Promise((resolve) => {
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch (e) {
+        return false;
+      }
+    },
+
     async clearAll() {
       try {
         const db = await this.open();
@@ -394,8 +409,29 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   btnScrollAudit.addEventListener("click", () => {
+    if (activeRedirectTimer) {
+      clearInterval(activeRedirectTimer);
+      activeRedirectTimer = null;
+    }
+    const noticeBanner = document.getElementById("invalidKeyBanner");
+    if (noticeBanner) noticeBanner.remove();
+    const hero = document.getElementById("auditInputSection");
+    if (hero) hero.style.display = "";
+    if (historyModal) historyModal.classList.add("hidden");
+    const dpgModal = document.getElementById("dpgAuthModal");
+    if (dpgModal) dpgModal.classList.add("hidden");
+    const planModal = document.getElementById("planUpgradeModal");
+    if (planModal) planModal.classList.add("hidden");
+    errorCard.classList.add("hidden");
+    resultsDashboard.classList.add("hidden");
+    loaderSection.classList.add("hidden");
+    if (urlInput) urlInput.value = "";
+    if (window.location.pathname !== "/") {
+      window.history.pushState({}, "", "/");
+      document.title = "AI URL Analyzer | Free Website SEO Audit & Optimization Tool";
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
-    urlInput.focus();
+    setTimeout(() => { if (urlInput) urlInput.focus(); }, 180);
   });
 
   btnDismissError.addEventListener("click", () => {
@@ -485,17 +521,459 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let terminalTimeouts = [];
 
+  // ==========================================================================
+  // DPGNotes Auth, Cloud History Sync, Plan Upgrades & Freemium Quota Manager
+  // ==========================================================================
+  const DPG_TOKEN_KEY = "aiua_dpg_token";
+  const DPG_USER_KEY = "aiua_dpg_user";
+  const GUEST_QUOTA_KEY = "aiua_guest_quota_v1";
+  const CONSUMED_ACTIONS_KEY = "aiua_consumed_actions_v1";
+
+  let dpgConfigCache = {
+    dpgnotes_web_base: "https://dpgnotes.web.app",
+    manual_payment: { phone: "9953854901", upi_id: "9953854901@ybl", coins_per_inr: 800 }
+  };
+  let dpgSessionToken = localStorage.getItem(DPG_TOKEN_KEY) || "";
+  let dpgUserProfile = (() => {
+    try { return JSON.parse(localStorage.getItem(DPG_USER_KEY) || "null"); } catch (_) { return null; }
+  })();
+  let dpgQuotaState = null;
+
+  function getIstDateKeys() {
+    const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString();
+    return { dayKey: ist.slice(0, 10), monthKey: ist.slice(0, 7) };
+  }
+
+  function isActionConsumedLocally(actionId) {
+    if (!actionId) return false;
+    try {
+      const list = JSON.parse(sessionStorage.getItem(CONSUMED_ACTIONS_KEY) || "[]");
+      return Array.isArray(list) && list.includes(actionId);
+    } catch (_) { return false; }
+  }
+
+  function markActionConsumedLocally(actionId) {
+    if (!actionId) return;
+    try {
+      const list = JSON.parse(sessionStorage.getItem(CONSUMED_ACTIONS_KEY) || "[]");
+      if (Array.isArray(list) && !list.includes(actionId)) {
+        list.push(actionId);
+        sessionStorage.setItem(CONSUMED_ACTIONS_KEY, JSON.stringify(list.slice(-150)));
+      }
+    } catch (_) {}
+  }
+
+  function getGuestUsageRecord() {
+    const { dayKey, monthKey } = getIstDateKeys();
+    try {
+      const raw = JSON.parse(localStorage.getItem(GUEST_QUOTA_KEY) || "{}");
+      return {
+        quickMonth: Number((raw.monthly && raw.monthly[monthKey]?.quick) || 0),
+        deepMonth: Number((raw.monthly && raw.monthly[monthKey]?.deep) || 0),
+        liveMonth: Number((raw.monthly && raw.monthly[monthKey]?.live) || 0),
+        liveToday: Number((raw.daily && raw.daily[dayKey]?.live) || 0),
+        dayKey,
+        monthKey,
+        raw
+      };
+    } catch (_) {
+      return { quickMonth: 0, deepMonth: 0, liveMonth: 0, liveToday: 0, dayKey, monthKey, raw: {} };
+    }
+  }
+
+  function recordGuestUsage(kind) {
+    if (dpgSessionToken) return;
+    const state = getGuestUsageRecord();
+    const raw = state.raw || {};
+    raw.monthly = raw.monthly || {};
+    raw.daily = raw.daily || {};
+    raw.monthly[state.monthKey] = raw.monthly[state.monthKey] || { quick: 0, deep: 0, live: 0 };
+    raw.daily[state.dayKey] = raw.daily[state.dayKey] || { quick: 0, deep: 0, live: 0 };
+    raw.monthly[state.monthKey][kind] = Number(raw.monthly[state.monthKey][kind] || 0) + 1;
+    raw.daily[state.dayKey][kind] = Number(raw.daily[state.dayKey][kind] || 0) + 1;
+    try { localStorage.setItem(GUEST_QUOTA_KEY, JSON.stringify(raw)); } catch (_) {}
+  }
+
+  function getCurrentQuotaDisplay() {
+    if (dpgSessionToken && dpgQuotaState && dpgQuotaState.plan) {
+      return dpgQuotaState;
+    }
+    const g = getGuestUsageRecord();
+    const qRem = Math.max(0, 3 - g.quickMonth);
+    const dRem = Math.max(0, 1 - g.deepMonth);
+    const lDayRem = Math.max(0, 1 - g.liveToday);
+    const lMoRem = Math.max(0, 5 - g.liveMonth);
+    return {
+      plan: { id: "free", name: "Freemium", active: false },
+      remaining: { quick: qRem, deep: dRem, live: Math.min(lDayRem, lMoRem), liveToday: lDayRem, liveMonth: lMoRem }
+    };
+  }
+
+  function updateQuotaAndAuthUI() {
+    const q = getCurrentQuotaDisplay();
+    const plan = q.plan || { id: "free", name: "Freemium", active: false };
+    const rem = q.remaining || {};
+    const quotaText = document.getElementById("quotaSummaryText");
+    const navPlanLabel = document.getElementById("navPlanLabel");
+    const navAuthLabel = document.getElementById("navAuthLabel");
+    const planCurTitle = document.getElementById("planCurrentTitle");
+    const planCurSub = document.getElementById("planCurrentSub");
+    const planCoinsPill = document.getElementById("planCoinsPill");
+
+    if (plan.active) {
+      const msg = `${plan.name}: ${rem.quick ?? 0} Quick \u2022 ${rem.deep ?? 0} Full \u2022 ${rem.live ?? 0} Live remaining today (${plan.daysRemaining || 30}d left)`;
+      if (quotaText) quotaText.textContent = msg;
+      if (navPlanLabel) navPlanLabel.textContent = plan.name.replace(" Plan", "");
+      if (planCurTitle) planCurTitle.textContent = `${plan.name} (Active)`;
+      if (planCurSub) planCurSub.textContent = msg;
+    } else {
+      const msg = `Freemium: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live this month (${rem.liveToday ?? 1}/1 today)`;
+      if (quotaText) quotaText.textContent = msg;
+      if (navPlanLabel) navPlanLabel.textContent = "Plans";
+      if (planCurTitle) planCurTitle.textContent = "Freemium Plan";
+      if (planCurSub) planCurSub.textContent = msg;
+    }
+
+    if (dpgSessionToken && dpgUserProfile) {
+      if (navAuthLabel) navAuthLabel.textContent = dpgUserProfile.name ? dpgUserProfile.name.split(" ")[0] : "Account";
+      if (planCoinsPill) planCoinsPill.textContent = `${Number(dpgUserProfile.dpgCoins || 0).toLocaleString()} DPGCoins`;
+      document.getElementById("dpgLoggedOutView")?.classList.add("hidden");
+      document.getElementById("dpgLoggedInView")?.classList.remove("hidden");
+      const nameEl = document.getElementById("dpgProfileName");
+      const emailEl = document.getElementById("dpgProfileEmail");
+      const coinsEl = document.getElementById("dpgProfileCoins");
+      const tierEl = document.getElementById("dpgProfileTierBadge");
+      if (nameEl) nameEl.textContent = dpgUserProfile.name || "DPGNotes Contributor";
+      if (emailEl) emailEl.textContent = dpgUserProfile.email || "";
+      if (coinsEl) coinsEl.textContent = Number(dpgUserProfile.dpgCoins || 0).toLocaleString();
+      if (tierEl) tierEl.textContent = plan.name || "Freemium";
+    } else {
+      if (navAuthLabel) navAuthLabel.textContent = "Sign In";
+      if (planCoinsPill) planCoinsPill.textContent = "Sign in to use DPGCoins";
+      document.getElementById("dpgLoggedOutView")?.classList.remove("hidden");
+      document.getElementById("dpgLoggedInView")?.classList.add("hidden");
+    }
+  }
+
+  async function dpgProxyFetch(subpath, options = {}) {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (dpgSessionToken) headers.Authorization = `Bearer ${dpgSessionToken}`;
+    const res = await fetch(`/api/dpgnotes/proxy/${subpath.replace(/^\/+/, "")}`, {
+      ...options,
+      headers
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function migrateLocalAuditsToCloud() {
+    if (!dpgSessionToken) return;
+    try {
+      const localList = await AuditHistoryDB.getAllAudits();
+      if (Array.isArray(localList) && localList.length > 0) {
+        const mapped = localList.map((s) => ({
+          session_slug: s.session_slug || s.id,
+          action_id: s.data?.routing?.action_id || "",
+          token_id: s.data?.routing?.token_id || "",
+          url: s.url || s.final_url || "",
+          title: s.data?.metadata?.title || s.url || "",
+          score: Number(s.overall_score || 0),
+          grade: s.overall_rating || "",
+          audit_mode: s.data?.crawl_mode || (s.data?.site_architecture ? "deep" : "standard"),
+          categoryScores: s.data?.category_scores || null,
+          reportSnapshot: s.data || null,
+          timestamp: Number(s.timestamp || Date.now())
+        }));
+        await dpgProxyFetch("api/url-analyzer/audits/sync", {
+          method: "POST",
+          body: JSON.stringify({ audits: mapped })
+        });
+      }
+    } catch (e) {
+      console.warn("Migration sync note:", e);
+    }
+  }
+
+  async function refreshDpgAccountAndSync() {
+    try {
+      const cfgRes = await fetch("/api/dpgnotes/config");
+      if (cfgRes.ok) dpgConfigCache = await cfgRes.json();
+    } catch (_) {}
+
+    if (dpgSessionToken) {
+      const { ok, status, data } = await dpgProxyFetch("api/url-analyzer/account", { method: "GET" });
+      if (ok && data.success) {
+        dpgUserProfile = data.user;
+        dpgQuotaState = data.quota;
+        localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
+      } else if (status === 401) {
+        dpgSessionToken = "";
+        dpgUserProfile = null;
+        dpgQuotaState = null;
+        localStorage.removeItem(DPG_TOKEN_KEY);
+        localStorage.removeItem(DPG_USER_KEY);
+      }
+    }
+    updateQuotaAndAuthUI();
+    await syncHistoryButtonVisibility();
+  }
+
+  async function completeDpgLoginSuccess(data) {
+    dpgSessionToken = data.token;
+    dpgUserProfile = data.user;
+    dpgQuotaState = data.quota || null;
+    localStorage.setItem(DPG_TOKEN_KEY, dpgSessionToken);
+    localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
+    await migrateLocalAuditsToCloud();
+    await refreshDpgAccountAndSync();
+    document.getElementById("dpgAuthModal")?.classList.add("hidden");
+    showToast(data.accountCreated ? "DPGNotes account verified & linked!" : "Signed in with DPGNotes!");
+  }
+
+  // Modal Triggers & DPGNotes Event Bindings
+  const btnDpgAuth = document.getElementById("btnDpgAuth");
+  const btnQuotaPlan = document.getElementById("btnQuotaPlan");
+  const btnHeroUpgrade = document.getElementById("btnHeroUpgrade");
+  const dpgAuthModal = document.getElementById("dpgAuthModal");
+  const planUpgradeModal = document.getElementById("planUpgradeModal");
+
+  const openDpgAuthModal = () => { updateQuotaAndAuthUI(); dpgAuthModal?.classList.remove("hidden"); };
+  const openPlanUpgradeModal = () => { refreshDpgAccountAndSync(); planUpgradeModal?.classList.remove("hidden"); };
+
+  btnDpgAuth?.addEventListener("click", openDpgAuthModal);
+  btnQuotaPlan?.addEventListener("click", openPlanUpgradeModal);
+  btnHeroUpgrade?.addEventListener("click", openPlanUpgradeModal);
+  document.getElementById("btnOpenUpgradeFromAccount")?.addEventListener("click", () => {
+    dpgAuthModal?.classList.add("hidden");
+    openPlanUpgradeModal();
+  });
+  document.getElementById("btnCloseDpgAuth")?.addEventListener("click", () => dpgAuthModal?.classList.add("hidden"));
+  document.getElementById("btnClosePlanModal")?.addEventListener("click", () => planUpgradeModal?.classList.add("hidden"));
+
+  // SSO Popup Login
+  document.getElementById("btnDpgSsoPopup")?.addEventListener("click", () => {
+    const webBase = dpgConfigCache.dpgnotes_web_base || "https://dpgnotes.web.app";
+    const ssoUrl = `${webBase}/auth-layer.html?sso_app=ai-url-analyzer&sso_origin=${encodeURIComponent(window.location.origin)}`;
+    const popup = window.open(ssoUrl, "dpgnotes_sso", "width=520,height=680,menubar=no,toolbar=no");
+    if (!popup) {
+      CustomModal.alert("Popup Blocked", "Please allow popups for this site to sign in with DPGNotes Single Sign-On, or sign in directly below using your Email/Student ID and Password.");
+    }
+  });
+
+  window.addEventListener("message", async (event) => {
+    if (!event.data || event.data.type !== "DPGNOTES_SSO_TOKEN" || !event.data.idToken) return;
+    const { ok, data } = await dpgProxyFetch("api/url-analyzer/auth/sso-exchange", {
+      method: "POST",
+      body: JSON.stringify({ idToken: event.data.idToken })
+    });
+    if (ok && data.success) {
+      await completeDpgLoginSuccess(data);
+    } else {
+      CustomModal.alert("Sign-In Failed", data.error || "Could not verify DPGNotes SSO token.");
+    }
+  });
+
+  // Direct DPGNotes Email/ID + Password Sign-In
+  document.getElementById("dpgLoginForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById("dpgLoginError");
+    const submitBtn = document.getElementById("btnDpgLoginSubmit");
+    const identifier = document.getElementById("dpgLoginIdentifier")?.value.trim();
+    const password = document.getElementById("dpgLoginPassword")?.value || "";
+    if (errEl) errEl.classList.add("hidden");
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      const { ok, data } = await dpgProxyFetch("api/url-analyzer/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ identifier, password })
+      });
+      if (!ok || !data.success) {
+        if (errEl) {
+          errEl.textContent = data.error || "Invalid DPGNotes credentials.";
+          errEl.classList.remove("hidden");
+        }
+        return;
+      }
+      await completeDpgLoginSuccess(data);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  // Forgot Password + DPGNotes Email OTP Flow
+  let resolvedRecoveryEmail = "";
+  document.getElementById("btnShowDpgForgot")?.addEventListener("click", () => {
+    document.getElementById("dpgLoginForm")?.classList.add("hidden");
+    document.getElementById("dpgForgotForm")?.classList.remove("hidden");
+  });
+  document.getElementById("btnBackToDpgLogin")?.addEventListener("click", () => {
+    document.getElementById("dpgForgotForm")?.classList.add("hidden");
+    document.getElementById("dpgLoginForm")?.classList.remove("hidden");
+  });
+  document.getElementById("btnSendRecoveryOtp")?.addEventListener("click", async () => {
+    const idVal = document.getElementById("dpgForgotIdentifier")?.value.trim();
+    const stEl = document.getElementById("dpgForgotStatus");
+    if (!idVal) return;
+    if (stEl) { stEl.className = "auth-error-msg"; stEl.textContent = "Resolving DPGNotes account..."; stEl.classList.remove("hidden"); }
+    const resId = await dpgProxyFetch("api/auth/resolve-identifier", {
+      method: "POST",
+      body: JSON.stringify({ identifier: idVal })
+    });
+    if (!resId.ok || !resId.data.found) {
+      if (stEl) stEl.textContent = resId.data?.error || "Account not found.";
+      return;
+    }
+    resolvedRecoveryEmail = resId.data.email;
+    const otpRes = await dpgProxyFetch("api/auth/send-otp", {
+      method: "POST",
+      body: JSON.stringify({ email: resolvedRecoveryEmail, purpose: "recovery", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+    });
+    if (!otpRes.ok || !otpRes.data.success) {
+      if (stEl) stEl.textContent = otpRes.data?.error || "Could not send verification OTP.";
+      return;
+    }
+    document.getElementById("dpgOtpResetStep2")?.classList.remove("hidden");
+    if (stEl) {
+      stEl.className = "auth-error-msg success";
+      stEl.textContent = `OTP sent to ${resolvedRecoveryEmail}. Check your inbox and enter it below.`;
+    }
+  });
+  document.getElementById("dpgForgotForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const otp = document.getElementById("dpgRecoveryOtp")?.value.trim();
+    const newPassword = document.getElementById("dpgNewPassword")?.value || "";
+    const stEl = document.getElementById("dpgForgotStatus");
+    const res = await dpgProxyFetch("api/auth/reset-password-with-otp", {
+      method: "POST",
+      body: JSON.stringify({ email: resolvedRecoveryEmail, otp, newPassword })
+    });
+    if (res.ok && res.data.success) {
+      CustomModal.alert("Password Updated", "Your DPGNotes password has been updated. You can sign in now.");
+      document.getElementById("dpgForgotForm")?.classList.add("hidden");
+      document.getElementById("dpgLoginForm")?.classList.remove("hidden");
+    } else if (stEl) {
+      stEl.className = "auth-error-msg";
+      stEl.textContent = res.data?.error || "Invalid or expired OTP.";
+      stEl.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("btnDpgSignOut")?.addEventListener("click", async () => {
+    const ok = await CustomModal.confirm("Sign Out", "Sign out of DPGNotes on AI URL Analyzer? Your synced reports stay safely in your DPGNotes account.");
+    if (!ok) return;
+    dpgSessionToken = "";
+    dpgUserProfile = null;
+    dpgQuotaState = null;
+    localStorage.removeItem(DPG_TOKEN_KEY);
+    localStorage.removeItem(DPG_USER_KEY);
+    updateQuotaAndAuthUI();
+    await syncHistoryButtonVisibility();
+    showToast("Signed out.");
+  });
+
+  // Plan Purchase Actions (DPGCoins Auto-Upgrade & Manual UPI Proof)
+  document.querySelectorAll(".btn-buy-coins").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const planId = btn.getAttribute("data-plan");
+      if (!dpgSessionToken) {
+        planUpgradeModal?.classList.add("hidden");
+        openDpgAuthModal();
+        CustomModal.alert("Sign In Required", "Please sign in with your DPGNotes account first to pay with DPGCoins.");
+        return;
+      }
+      const ok = await CustomModal.confirm("Confirm DPGCoins Upgrade", `Activate ${planId.toUpperCase()} Plan for 30 days using DPGCoins? Coins will be transferred to the Admin Vault immediately.`);
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        const { ok: pOk, data } = await dpgProxyFetch("api/url-analyzer/plans/purchase-coins", {
+          method: "POST",
+          body: JSON.stringify({ planId })
+        });
+        if (!pOk || !data.success) {
+          CustomModal.alert("Purchase Notice", data.error || "Unable to complete purchase.");
+          return;
+        }
+        await refreshDpgAccountAndSync();
+        CustomModal.alert("Plan Activated", data.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  document.querySelectorAll(".btn-buy-manual").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const planId = btn.getAttribute("data-plan");
+      if (!dpgSessionToken) {
+        planUpgradeModal?.classList.add("hidden");
+        openDpgAuthModal();
+        CustomModal.alert("Sign In Required", "Please sign in with your DPGNotes account first so the Admin can activate your plan once verified.");
+        return;
+      }
+      const names = { go: "Go Plan (Rs 99)", pro: "Pro Plan (Rs 199)", plus: "Plus Plan (Rs 399)" };
+      const idEl = document.getElementById("manualPlanInputId");
+      const titleEl = document.getElementById("manualPlanTitle");
+      if (idEl) idEl.value = planId;
+      if (titleEl) titleEl.textContent = `Manual UPI Proof — ${names[planId] || planId}`;
+      document.getElementById("manualPlanCheckoutBox")?.classList.remove("hidden");
+    });
+  });
+
+  document.getElementById("btnHideManualCheckout")?.addEventListener("click", () => {
+    document.getElementById("manualPlanCheckoutBox")?.classList.add("hidden");
+  });
+
+  document.getElementById("manualPlanForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("btnSubmitManualPlan");
+    const planId = document.getElementById("manualPlanInputId")?.value || "go";
+    const utrOrRef = document.getElementById("manualUtrInput")?.value.trim() || "";
+    const payerContact = document.getElementById("manualContactInput")?.value.trim() || "";
+    const notes = document.getElementById("manualNotesInput")?.value.trim() || "";
+    if (btn) btn.disabled = true;
+    try {
+      const { ok, data } = await dpgProxyFetch("api/url-analyzer/plans/request-manual", {
+        method: "POST",
+        body: JSON.stringify({ planId, utrOrRef, payerContact, notes, paymentChannel: "UPI (9953854901@ybl)" })
+      });
+      if (!ok || !data.success) {
+        CustomModal.alert("Submission Failed", data.error || "Please check your UTR and try again.");
+        return;
+      }
+      document.getElementById("manualPlanCheckoutBox")?.classList.add("hidden");
+      document.getElementById("manualUtrInput").value = "";
+      CustomModal.alert("Request Submitted", data.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
   /**
    * Main audit initiation routine
    */
   async function runAudit(url, existingActionId = null, existingTokenId = null, existingSessionSlug = null) {
+    const crawlMode = document.querySelector('input[name="crawlMode"]:checked')?.value || "standard";
+    const quotaKind = crawlMode === "deep" ? "deep" : "quick";
+
+    // Pre-check quota cleanly before leaving current view
+    const qState = getCurrentQuotaDisplay();
+    if (quotaKind === "quick" && (qState.remaining?.quick ?? 1) <= 0) {
+      openPlanUpgradeModal();
+      CustomModal.alert("Quick Check Quota Reached", "You have reached your Quick Check limit. Sign in with DPGNotes or upgrade to Go, Pro, or Plus for daily audits.");
+      return;
+    }
+    if (quotaKind === "deep" && (qState.remaining?.deep ?? 1) <= 0) {
+      openPlanUpgradeModal();
+      CustomModal.alert("Full Site Review Quota Reached", "You have reached your Full Site Review limit. Sign in with DPGNotes or upgrade to Go, Pro, or Plus for daily reviews.");
+      return;
+    }
+
     // Reset views
     errorCard.classList.add("hidden");
     resultsDashboard.classList.add("hidden");
     loaderSection.classList.remove("hidden");
     btnSubmit.disabled = true;
 
-    const crawlMode = document.querySelector('input[name="crawlMode"]:checked')?.value || "standard";
     startLoadingAnimation(crawlMode);
 
     let sessionTokenData = existingActionId && existingTokenId ? {
@@ -516,7 +994,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (tokenRes.ok) {
           sessionTokenData = await tokenRes.json();
-          // Update URL to /analyzing/{action_id}-{slug}-{token_id}
           if (sessionTokenData.analyzing_path) {
             window.history.pushState(
               { type: "analyzing", slug: sessionTokenData.session_slug },
@@ -532,6 +1009,11 @@ document.addEventListener("DOMContentLoaded", () => {
         }
       }
 
+      // Mark action token consumed locally immediately for one-time audit discipline
+      if (sessionTokenData?.action_id) {
+        markActionConsumedLocally(sessionTokenData.action_id);
+      }
+
       // 2. Perform Full Website Analysis
       const payload = {
         url: url,
@@ -541,22 +1023,59 @@ document.addEventListener("DOMContentLoaded", () => {
         session_slug: sessionTokenData?.session_slug
       };
 
+      const analyzeHeaders = { "Content-Type": "application/json" };
+      if (dpgSessionToken) analyzeHeaders.Authorization = `Bearer ${dpgSessionToken}`;
+
       const response = await fetch("/analyze", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: analyzeHeaders,
         body: JSON.stringify(payload)
       });
 
       const data = await response.json();
 
       if (!response.ok) {
+        if (data.error_type === "TokenExpiredOrUsed") {
+          loaderSection.classList.add("hidden");
+          renderExpiredTokenScreen(data.error);
+          return;
+        }
+        if (data.error_type === "QuotaExceeded") {
+          openPlanUpgradeModal();
+        }
         throw new Error(data.error || `HTTP error ${response.status}`);
       }
 
       currentAuditData = data;
+      if (data.quota_status) {
+        dpgQuotaState = data.quota_status;
+      } else {
+        recordGuestUsage(quotaKind);
+      }
+      updateQuotaAndAuthUI();
 
-      // 3. Persist to Client-Side IndexedDB and make header Audit History button clickable
+      // 3. Persist locally and to DPGNotes Firestore if signed in
       await AuditHistoryDB.saveAudit(data);
+      if (dpgSessionToken) {
+        await dpgProxyFetch("api/url-analyzer/audits", {
+          method: "POST",
+          body: JSON.stringify({
+            audit: {
+              session_slug: data.routing?.session_slug,
+              action_id: data.routing?.action_id,
+              token_id: data.routing?.token_id,
+              url: data.summary?.final_url || url,
+              title: data.metadata?.title || url,
+              score: Number(data.summary?.overall_score || 0),
+              grade: data.summary?.overall_rating || "",
+              audit_mode: crawlMode,
+              categoryScores: data.category_scores || null,
+              reportSnapshot: data,
+              timestamp: Date.now()
+            }
+          })
+        }).catch(() => {});
+      }
       await syncHistoryButtonVisibility();
 
       // 4. Update URL to /reports/{action_id}-{slug}-{token_id}
@@ -1754,6 +2273,13 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const qState = getCurrentQuotaDisplay();
+    if ((qState.remaining?.live ?? 1) <= 0) {
+      openPlanUpgradeModal();
+      CustomModal.alert("Live Preview Limit Reached", "You have used your allowed Live Previews for today or this month. Sign in with DPGNotes or upgrade your plan to continue.");
+      return;
+    }
+
     const targetUrl = currentAuditData.summary.final_url;
     const btn = document.getElementById("btnTriggerLiveAudit");
     const notice = document.getElementById("liveAuditStatusNotice");
@@ -1766,17 +2292,28 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (dpgSessionToken) headers.Authorization = `Bearer ${dpgSessionToken}`;
+
       const res = await fetch("/api/live-audit/start", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ url: targetUrl, session_id: currentAuditData.session_id })
       });
 
       if (!res.ok) {
-        throw new Error(`Preview request failed with status ${res.status}`);
+        const errBody = await res.json().catch(() => ({}));
+        if (errBody.error_type === "QuotaExceeded") openPlanUpgradeModal();
+        throw new Error(errBody.error || `Preview request failed with status ${res.status}`);
       }
 
       const startData = await res.json();
+      if (startData.quota_status) {
+        dpgQuotaState = startData.quota_status;
+      } else {
+        recordGuestUsage("live");
+      }
+      updateQuotaAndAuthUI();
 
       if (startData.status === "completed") {
         liveSnapshots = startData.snapshots || [];
@@ -1992,8 +2529,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  async function getCombinedHistoryRecords() {
+    if (dpgSessionToken) {
+      const { ok, data } = await dpgProxyFetch("api/url-analyzer/audits", { method: "GET" });
+      if (ok && Array.isArray(data.audits)) {
+        return data.audits.map((a) => ({
+          id: a.id || a.session_slug,
+          cloudId: a.id,
+          session_slug: a.session_slug,
+          url: a.url,
+          created_at: a.timestamp ? new Date(a.timestamp).toLocaleString() : "Cloud Synced",
+          overall_score: a.score || 0,
+          overall_rating: a.grade || "Rated",
+          data: a.reportSnapshot || null
+        }));
+      }
+    }
+    return await AuditHistoryDB.getAllAudits();
+  }
+
   /**
-   * Audit History Modal (IndexedDB Local-First)
+   * Audit History Modal (DPGNotes Cloud Firestore when signed in, IndexedDB for Guests)
    */
   async function openHistoryModal() {
     if (!historyModal || !historyListContainer) return;
@@ -2001,10 +2557,10 @@ document.addEventListener("DOMContentLoaded", () => {
     historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading saved reports...</div>`;
 
     try {
-      const sessions = await AuditHistoryDB.getAllAudits();
+      const sessions = await getCombinedHistoryRecords();
 
       if (sessions.length === 0) {
-        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No saved reports in this browser yet. Check any website to save your first report!</div>`;
+        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No saved reports yet. Check any website to save your first report!</div>`;
         return;
       }
 
@@ -2025,12 +2581,38 @@ document.addEventListener("DOMContentLoaded", () => {
         left.appendChild(urlEl);
         left.appendChild(metaEl);
 
+        const actionsWrap = document.createElement("div");
+        actionsWrap.className = "history-item-actions";
+
         const scoreEl = document.createElement("div");
         scoreEl.className = "hist-score";
         scoreEl.textContent = `${s.overall_score || 0}/100`;
 
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-hist-delete";
+        delBtn.title = "Delete this audit record";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const ok = await CustomModal.confirm("Delete Audit", `Remove saved audit for ${urlEl.textContent}?`);
+          if (!ok) return;
+          if (dpgSessionToken && (s.cloudId || s.session_slug)) {
+            await dpgProxyFetch(`api/url-analyzer/audits/${encodeURIComponent(s.cloudId || s.session_slug)}`, { method: "DELETE" });
+          }
+          if (s.session_slug || s.id) {
+            await AuditHistoryDB.deleteAudit(s.session_slug || s.id);
+          }
+          await syncHistoryButtonVisibility();
+          await openHistoryModal();
+          showToast("Audit deleted.");
+        });
+
+        actionsWrap.appendChild(scoreEl);
+        actionsWrap.appendChild(delBtn);
+
         item.appendChild(left);
-        item.appendChild(scoreEl);
+        item.appendChild(actionsWrap);
 
         item.addEventListener("click", () => {
           historyModal.classList.add("hidden");
@@ -2063,7 +2645,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function syncHistoryButtonVisibility() {
     if (!btnNavHistory) return;
     try {
-      const records = await AuditHistoryDB.getAllAudits();
+      const records = await getCombinedHistoryRecords();
       if (records && records.length > 0) {
         btnNavHistory.classList.remove("hidden");
       } else {
@@ -2079,15 +2661,18 @@ document.addEventListener("DOMContentLoaded", () => {
     btnClearAllHistory.addEventListener("click", async () => {
       const confirmed = await CustomModal.confirm(
         "Clear Audit History",
-        "Are you sure you want to delete all saved website audit records from your browser storage?"
+        "Are you sure you want to delete all saved website audit records?"
       );
       if (confirmed) {
+        if (dpgSessionToken) {
+          await dpgProxyFetch("api/url-analyzer/audits/clear", { method: "POST" });
+        }
         await AuditHistoryDB.clearAll();
         await syncHistoryButtonVisibility();
         if (historyListContainer) {
           historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">All audit history has been cleared.</div>`;
         }
-        showToast("Local audit history cleared.");
+        showToast("Audit history cleared.");
       }
     });
   }
@@ -2124,12 +2709,18 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      const cached = await AuditHistoryDB.getAudit(sessionSlug);
+      let cached = await AuditHistoryDB.getAudit(sessionSlug);
+      if (!cached && dpgSessionToken) {
+        const res = await dpgProxyFetch(`api/url-analyzer/audits/by-slug?slug=${encodeURIComponent(sessionSlug)}`, { method: "GET" });
+        if (res.ok && res.data?.audit?.reportSnapshot) {
+          cached = res.data.audit.reportSnapshot;
+        }
+      }
       if (cached) {
         currentAuditData = cached;
         renderDashboard(cached);
         resultsDashboard.classList.remove("hidden");
-        showToast("Loaded saved report from browser storage.");
+        showToast("Loaded saved report.");
         return;
       } else {
         await renderMissingHistoryScreen();
@@ -2139,17 +2730,28 @@ document.addEventListener("DOMContentLoaded", () => {
       const sessionSlug = pathname.replace("/analyzing/", "").trim();
       if (!sessionSlug) return;
 
+      // Check local single-use history before hitting backend
+      const actMatch = sessionSlug.match(/^(act_[a-f0-9_]+)-/i);
+      if (actMatch && isActionConsumedLocally(actMatch[1])) {
+        renderExpiredTokenScreen("This audit action token was already used for an audit. Each token works for one audit only.");
+        return;
+      }
+
       // Cryptographically validate session token with backend before any audit
       try {
         const valRes = await fetch("/api/session/validate-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session_slug: sessionSlug })
+          body: JSON.stringify({ session_slug: sessionSlug, check_single_use: true })
         });
 
         if (!valRes.ok) {
           const errData = await valRes.json().catch(() => ({}));
-          renderInvalidKeyScreen(errData.reason || "Invalid, forged, or expired authorization key.");
+          if (errData.error_type === "TokenExpiredOrUsed") {
+            renderExpiredTokenScreen(errData.reason);
+          } else {
+            renderInvalidKeyScreen(errData.reason || "Invalid, forged, or expired authorization key.");
+          }
           return;
         }
 
@@ -2252,6 +2854,16 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function renderExpiredTokenScreen(reason) {
+    document.title = "Action Token Expired | AI URL Analyzer";
+    renderNoticeBanner({
+      badge: "Action Token Expired",
+      title: "Action Token Expired",
+      message: reason || "This audit action token has already been used for a single audit and cannot be reused. Please start a fresh scan from the homepage.",
+      showHistoryBtn: false
+    });
+  }
+
   async function renderMissingHistoryScreen() {
     let hasOtherRecords = false;
     try {
@@ -2309,5 +2921,6 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   loadInitialEnvironment();
+  refreshDpgAccountAndSync();
   handleInitialRoute();
 });

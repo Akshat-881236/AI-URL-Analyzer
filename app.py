@@ -14,6 +14,13 @@ from services.agentic_crawler import AgenticSiteCrawler
 from services.ai_service import AIService
 from services.content_pages import ERROR_PAGES, INFO_PAGES
 from services.db_service import DatabaseService
+from services.dpgnotes_bridge import (
+    DPGNOTES_API_BASE,
+    DPGNOTES_WEB_BASE,
+    PLAN_CATALOG,
+    check_guest_quota,
+    proxy_dpgnotes_request,
+)
 from services.environment_detector import EnvironmentDetector
 from services.form_bot_service import FormBotService
 from services.live_snapshot_engine import LiveSnapshotEngine
@@ -198,20 +205,30 @@ def create_app(config_class=None):
     def analyzing_route(session_slug):
         """
         Active live audit progress route with dynamic crawlable SEO metadata.
-        Strictly rejects random or forged action-id / token-id parameters.
+        Strictly rejects random, forged, or previously used single-use action tokens.
         """
-        is_valid, reason, _ = SessionTokenService.verify_session_slug(session_slug)
+        is_valid, reason, _ = SessionTokenService.verify_session_slug(session_slug, check_single_use=True)
         if not is_valid:
-            logger.warning(f"Blocked unauthorized audit attempt at /analyzing/{session_slug}: {reason}")
+            logger.warning(f"Blocked unauthorized/expired audit attempt at /analyzing/{session_slug}: {reason}")
+            is_used_or_expired = "already been used" in reason.lower() or "expired" in reason.lower()
+            error_badge = "Action Token Expired" if is_used_or_expired else "Security Check"
+            error_title = "Action Token Expired" if is_used_or_expired else "Invalid Authorization Key"
+            error_msg = (
+                "This audit action link has already been used for a completed scan or has expired. Each authorization key works for one audit only. Returning to the homepage so you can start a fresh scan."
+                if is_used_or_expired
+                else f"Access Denied: {reason} Direct URL manipulation or forged action keys are strictly prohibited. You will be redirected to the homepage."
+            )
+            page_t = "Action Token Expired | AI URL Analyzer" if is_used_or_expired else "Invalid Key Error | AI URL Analyzer"
             return render_template(
                 "index.html",
                 invalid_key_error=True,
-                error_title="Invalid Authorization Key",
-                error_message=f"Access Denied: {reason} Direct URL manipulation or forged action keys are strictly prohibited. You will be redirected to the homepage.",
+                error_badge=error_badge,
+                error_title=error_title,
+                error_message=error_msg,
                 redirect_to_home=True,
                 redirect_delay=5,
-                page_title="Invalid Key Error | AI URL Analyzer",
-                page_description="Authorization error: The session token or action key is invalid or expired. Redirecting to home.",
+                page_title=page_t,
+                page_description="Authorization notice: Each action link can be used for a single audit only. Redirecting to home.",
                 canonical_url="https://ai-advance-url-analyzer.vercel.app/",
                 is_report=False,
                 session_slug=session_slug,
@@ -351,11 +368,12 @@ def create_app(config_class=None):
         action_id = data.get("action_id", "").strip()
         token_id = data.get("token_id", "").strip()
         slug = data.get("slug", "").strip()
+        single_use = bool(data.get("check_single_use", True))
 
         if session_slug:
-            is_valid, reason, meta = SessionTokenService.verify_session_slug(session_slug)
+            is_valid, reason, meta = SessionTokenService.verify_session_slug(session_slug, check_single_use=single_use)
         elif action_id and token_id and slug:
-            is_valid, reason, meta = SessionTokenService.verify_token(action_id, token_id, slug)
+            is_valid, reason, meta = SessionTokenService.verify_token(action_id, token_id, slug, check_single_use=single_use)
         else:
             return jsonify({
                 "valid": False,
@@ -363,7 +381,12 @@ def create_app(config_class=None):
             }), 400
 
         if not is_valid:
-            return jsonify({"valid": False, "reason": reason}), 403
+            is_used = "already been used" in reason.lower() or "expired" in reason.lower()
+            return jsonify({
+                "valid": False,
+                "reason": reason,
+                "error_type": "TokenExpiredOrUsed" if is_used else "InvalidToken",
+            }), 403
 
         return jsonify({"valid": True, "reason": reason, "meta": meta or {}}), 200
 
@@ -410,6 +433,54 @@ def create_app(config_class=None):
                     "error": "Embedding this tool inside an external iframe is prohibited for security compliance.",
                     "error_type": "EmbeddedIframeProhibited"
                 }), 403
+
+            # Single-use action/token check & consumption if client supplies token keys
+            supplied_action_id = (data.get("action_id") or "").strip()
+            supplied_token_id = (data.get("token_id") or "").strip()
+            if supplied_action_id and supplied_token_id:
+                req_slug = SessionTokenService.sanitize_slug(target_url)
+                tok_ok, tok_reason, _ = SessionTokenService.verify_token(
+                    supplied_action_id, supplied_token_id, req_slug, check_single_use=True
+                )
+                if not tok_ok:
+                    return jsonify({
+                        "error": tok_reason,
+                        "error_type": "TokenExpiredOrUsed"
+                    }), 403
+
+            # Quota Enforcement (Authenticated DPGNotes Plan OR Guest Freemium Limits)
+            quota_kind = "deep" if crawl_mode == "deep" else "quick"
+            auth_header = request.headers.get("Authorization", "").strip()
+            quota_info = None
+            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
+                if auth_header.startswith("Bearer "):
+                    q_status, q_body = proxy_dpgnotes_request(
+                        "POST",
+                        "/api/url-analyzer/quota/check-and-consume",
+                        {"kind": quota_kind, "consume": True},
+                        auth_header=auth_header,
+                    )
+                    if q_status >= 400 or not q_body.get("allowed"):
+                        return jsonify({
+                            "error": q_body.get("error") or "Daily or monthly audit quota limit reached for your plan.",
+                            "error_type": "QuotaExceeded",
+                            "quota": q_body.get("quota")
+                        }), 403
+                    quota_info = q_body.get("quota")
+                else:
+                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True)
+                    if not q_ok:
+                        return jsonify({
+                            "error": q_reason,
+                            "error_type": "QuotaExceeded",
+                            "quota": q_snap
+                        }), 403
+                    quota_info = q_snap
+
+            # Mark action_id as consumed so this action/token pair cannot be replayed
+            if supplied_action_id and supplied_token_id:
+                SessionTokenService.consume_token(supplied_action_id)
 
             logger.info(f"Initiating audit for: {target_url} (Mode: {crawl_mode})")
 
@@ -508,6 +579,8 @@ def create_app(config_class=None):
 
             # Remove raw HTML string from client payload to conserve bandwidth
             audit_result.pop("html_content", None)
+            if quota_info:
+                audit_result["quota_status"] = quota_info
 
             logger.info(f"Audit completed successfully for {final_url} (Score: {unified_health.overall_score})")
             return jsonify(audit_result), 200
@@ -557,12 +630,46 @@ def create_app(config_class=None):
 
             validated_url = validate_url(target_url)
 
-            initial_html = ""
-            try:
-                fetch_res = url_fetcher.fetch(validated_url)
-                initial_html = fetch_res.get("html_content", "")
-            except Exception as e:
-                logger.warning(f"Initial fetch notice for live preview: {e}")
+            # Live Preview Quota Enforcement (Guest: 5/mo & max 1/day; DPGNotes Plan: daily cap)
+            auth_header = request.headers.get("Authorization", "").strip()
+            quota_info = None
+            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
+                if auth_header.startswith("Bearer "):
+                    q_status, q_body = proxy_dpgnotes_request(
+                        "POST",
+                        "/api/url-analyzer/quota/check-and-consume",
+                        {"kind": "live", "consume": True},
+                        auth_header=auth_header,
+                    )
+                    if q_status >= 400 or not q_body.get("allowed"):
+                        return jsonify({
+                            "error": q_body.get("error") or "Live Preview quota reached.",
+                            "error_type": "QuotaExceeded",
+                            "quota": q_body.get("quota")
+                        }), 403
+                    quota_info = q_body.get("quota")
+                else:
+                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, "live", consume=True)
+                    if not q_ok:
+                        return jsonify({
+                            "error": q_reason,
+                            "error_type": "QuotaExceeded",
+                            "quota": q_snap
+                        }), 403
+                    quota_info = q_snap
+
+            initial_html = (data.get("rendered_html") or "").strip()
+            if not initial_html:
+                try:
+                    fetch_res = url_fetcher.fetch(validated_url)
+                    initial_html = fetch_res.get("html_content", "")
+                    if not app.config.get("TESTING", False):
+                        rt_res = RuntimeRenderer.render(validated_url, static_html=initial_html)
+                        if rt_res.get("runtime_rendered") and rt_res.get("rendered_html"):
+                            initial_html = rt_res["rendered_html"]
+                except Exception as e:
+                    logger.warning(f"Initial fetch notice for live preview: {e}")
 
             engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
             session_result = engine.run_temporal_audit(validated_url, initial_html=initial_html)
@@ -570,6 +677,8 @@ def create_app(config_class=None):
             session_id = data.get("session_id") or str(uuid.uuid4())
             db_service.save_snapshots_batch(session_id, session_result.get("snapshots", []))
             session_result["session_id"] = session_id
+            if quota_info:
+                session_result["quota_status"] = quota_info
 
             return jsonify(session_result), 200
 
@@ -593,15 +702,51 @@ def create_app(config_class=None):
 
             validated_url = validate_url(target_url)
 
-            initial_html = ""
-            try:
-                fetch_res = url_fetcher.fetch(validated_url)
-                initial_html = fetch_res.get("html_content", "")
-            except Exception as e:
-                logger.warning(f"Initial fetch notice for progressive preview: {e}")
+            # Live Preview Quota Enforcement
+            auth_header = request.headers.get("Authorization", "").strip()
+            quota_info = None
+            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
+                if auth_header.startswith("Bearer "):
+                    q_status, q_body = proxy_dpgnotes_request(
+                        "POST",
+                        "/api/url-analyzer/quota/check-and-consume",
+                        {"kind": "live", "consume": True},
+                        auth_header=auth_header,
+                    )
+                    if q_status >= 400 or not q_body.get("allowed"):
+                        return jsonify({
+                            "error": q_body.get("error") or "Live Preview quota reached.",
+                            "error_type": "QuotaExceeded",
+                            "quota": q_body.get("quota")
+                        }), 403
+                    quota_info = q_body.get("quota")
+                else:
+                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, "live", consume=True)
+                    if not q_ok:
+                        return jsonify({
+                            "error": q_reason,
+                            "error_type": "QuotaExceeded",
+                            "quota": q_snap
+                        }), 403
+                    quota_info = q_snap
+
+            initial_html = (data.get("rendered_html") or "").strip()
+            if not initial_html:
+                try:
+                    fetch_res = url_fetcher.fetch(validated_url)
+                    initial_html = fetch_res.get("html_content", "")
+                    if not app.config.get("TESTING", False):
+                        rt_res = RuntimeRenderer.render(validated_url, static_html=initial_html)
+                        if rt_res.get("runtime_rendered") and rt_res.get("rendered_html"):
+                            initial_html = rt_res["rendered_html"]
+                except Exception as e:
+                    logger.warning(f"Initial fetch notice for progressive preview: {e}")
 
             engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
             session_info = engine.start_progressive_session(validated_url, initial_html=initial_html)
+            if quota_info:
+                session_info["quota_status"] = quota_info
             return jsonify(session_info), 200
 
         except URLValidationError as err:
@@ -716,6 +861,43 @@ def create_app(config_class=None):
         except Exception as err:
             logger.error(f"Export error: {err}")
             return jsonify({"error": "Failed to export audit report."}), 500
+
+    @app.route("/api/dpgnotes/config", methods=["GET"])
+    def dpgnotes_config():
+        """Returns plan catalog, DPGNotes integration URLs, and current guest quota snapshot."""
+        visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+        _, _, guest_quota = check_guest_quota(visitor_key, "peek_none", consume=False)
+        return jsonify({
+            "dpgnotes_api_base": DPGNOTES_API_BASE,
+            "dpgnotes_web_base": DPGNOTES_WEB_BASE,
+            "plans": PLAN_CATALOG,
+            "guest_quota": guest_quota,
+            "manual_payment": {
+                "phone": "9953854901",
+                "upi_id": "9953854901@ybl",
+                "emails": ["akshatpsd2005@gmail.com", "its.akshatnetworkhub23@gmail.com"],
+                "coins_per_inr": 800,
+            },
+        }), 200
+
+    @app.route("/api/dpgnotes/proxy/<path:subpath>", methods=["GET", "POST", "DELETE"])
+    def dpgnotes_proxy(subpath):
+        """Zero-CORS bridge forwarding strictly allowlisted DPGNotes auth, history & plan routes."""
+        clean_path = subpath.lstrip("/")
+        if not (clean_path.startswith("api/url-analyzer/") or clean_path.startswith("api/auth/")):
+            return jsonify({"success": False, "error": "Restricted integration route."}), 403
+
+        payload = request.get_json(silent=True) if request.method in ("POST", "PUT", "PATCH") else None
+        auth_header = request.headers.get("Authorization")
+        query_params = request.args.to_dict() if request.args else None
+        status_code, body = proxy_dpgnotes_request(
+            request.method,
+            clean_path,
+            payload=payload,
+            auth_header=auth_header,
+            query_params=query_params,
+        )
+        return jsonify(body), status_code
 
     return app
 

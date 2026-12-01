@@ -41,6 +41,36 @@ class SessionTokenService:
 
     # In-memory store for active session slugs
     _active_sessions: Dict[str, Dict[str, Any]] = {}
+    _consumed_actions: Dict[str, int] = {}
+
+    @classmethod
+    def is_token_consumed(cls, action_id: str) -> bool:
+        """Checks whether a single-use action_id has already been consumed by an audit."""
+        if not action_id:
+            return False
+        return action_id in cls._consumed_actions
+
+    @classmethod
+    def consume_token(cls, action_id: str) -> bool:
+        """
+        Marks an action_id as consumed for one-time audit execution.
+        Returns True if newly consumed, False if it was already consumed before.
+        """
+        if not action_id:
+            return False
+        if action_id in cls._consumed_actions:
+            return False
+        now = int(time.time())
+        cls._consumed_actions[action_id] = now
+        if action_id in cls._active_sessions:
+            cls._active_sessions[action_id]["consumed"] = True
+            cls._active_sessions[action_id]["consumed_at"] = now
+        if len(cls._consumed_actions) > 2000:
+            cutoff = now - cls.TOKEN_TTL_SECONDS
+            stale = [k for k, ts in cls._consumed_actions.items() if ts < cutoff]
+            for k in stale[:500]:
+                cls._consumed_actions.pop(k, None)
+        return True
 
     @classmethod
     def is_embedded_request(cls, request) -> bool:
@@ -142,13 +172,19 @@ class SessionTokenService:
         return None, None, None
 
     @classmethod
-    def validate_token(cls, action_id: str, token_id: str, slug: str) -> bool:
-        """Validates action_id and token_id against HMAC signature and expiration."""
-        is_valid, _, _ = cls.verify_token(action_id, token_id, slug)
+    def validate_token(cls, action_id: str, token_id: str, slug: str, check_single_use: bool = False) -> bool:
+        """Validates action_id and token_id against HMAC signature, expiration, and single-use."""
+        is_valid, _, _ = cls.verify_token(action_id, token_id, slug, check_single_use=check_single_use)
         return is_valid
 
     @classmethod
-    def verify_token(cls, action_id: str, token_id: str, slug: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    def verify_token(
+        cls,
+        action_id: str,
+        token_id: str,
+        slug: str,
+        check_single_use: bool = False,
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
         """
         Cryptographically verifies action_id and token_id.
         Returns (is_valid, reason, record_or_meta).
@@ -156,11 +192,16 @@ class SessionTokenService:
         if not action_id or not token_id or not slug:
             return False, "Missing action-id, token-id, or target domain slug.", None
 
+        if check_single_use and cls.is_token_consumed(action_id):
+            return False, "This action token has already been used for a completed audit and has expired.", None
+
         # 1. Check in-memory session registry first
         record = cls._active_sessions.get(action_id)
         if record:
             if record.get("token_id") != token_id:
                 return False, "Forged authorization token detected (signature mismatch).", None
+            if check_single_use and record.get("consumed"):
+                return False, "This action token has already been used for a completed audit and has expired.", None
             if int(time.time()) > record.get("expires_at", 0):
                 return False, "Audit session key has expired.", None
             return True, "Authorized", record
@@ -204,7 +245,7 @@ class SessionTokenService:
         return False, "Unrecognized authorization key signature.", None
 
     @classmethod
-    def verify_session_slug(cls, session_slug: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    def verify_session_slug(cls, session_slug: str, check_single_use: bool = False) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
         """
         Directly validates full session slug from URL e.g.
         act_674bf012_a1b2c3d4-dpgnotes_web_app-tok_7c9f82d140e6
@@ -217,4 +258,4 @@ class SessionTokenService:
         if not act_id or not slug or not tok_id:
             return False, "Invalid key structure. Direct manual URL access or forged keys are not permitted.", None
 
-        return cls.verify_token(act_id, tok_id, slug)
+        return cls.verify_token(act_id, tok_id, slug, check_single_use=check_single_use)

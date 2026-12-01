@@ -456,3 +456,88 @@ def test_dedicated_http_error_pages(client):
             assert expected in resp
 
 
+@patch("app.AIService.generate_recommendations", return_value={"seo_strengths": [], "seo_weaknesses": [], "prioritized_recommendations": [], "quick_fixes": [], "long_term_improvements": [], "detailed_page_overview": {}, "is_ai_generated": False})
+@patch("app.SafeURLFetcher.fetch")
+def test_one_time_token_consumption_and_expiry_ui(mock_fetch, mock_ai, client):
+    """Action and token pairs must execute at most one audit and show Action Token Expired on replay."""
+    mock_fetch.return_value = {
+        "submitted_url": "https://example.com",
+        "final_url": "https://example.com/",
+        "status_code": 200,
+        "response_time_ms": 95.0,
+        "content_type": "text/html",
+        "html_content": "<html><head><title>Token Test Page</title></head><body><h1>Hello</h1></body></html>",
+        "is_https": True,
+        "redirect_chain": [],
+        "sitemaps": [],
+    }
+    tok_res = client.post("/api/session/generate-token", json={"url": "https://example.com"})
+    assert tok_res.status_code == 200
+    tok = tok_res.get_json()
+
+    # First execution succeeds
+    first = client.post("/analyze", json={
+        "url": "https://example.com",
+        "action_id": tok["action_id"],
+        "token_id": tok["token_id"],
+    })
+    assert first.status_code == 200
+
+    # Replay of same action_id/token_id on /analyze is blocked
+    replay = client.post("/analyze", json={
+        "url": "https://example.com",
+        "action_id": tok["action_id"],
+        "token_id": tok["token_id"],
+    })
+    assert replay.status_code == 403
+    assert replay.get_json()["error_type"] == "TokenExpiredOrUsed"
+
+    # Revisiting /analyzing/<slug> renders Action Token Expired notice
+    revisit = client.get(f"/analyzing/{tok['session_slug']}")
+    assert revisit.status_code == 403
+    assert b"Action Token Expired" in revisit.data
+
+
+def test_freemium_guest_quotas_and_dpgnotes_config(client):
+    """Verify Freemium guest quotas (3 Quick/mo, 1 Full/mo, 5 Live/mo & 1 Live/day) and config endpoint."""
+    from services.dpgnotes_bridge import _GUEST_USAGE_STORE, check_guest_quota
+    _GUEST_USAGE_STORE.clear()
+
+    cfg = client.get("/api/dpgnotes/config")
+    assert cfg.status_code == 200
+    cfg_data = cfg.get_json()
+    assert cfg_data["plans"]["go"]["coinCost"] == 79200
+    assert cfg_data["plans"]["pro"]["coinCost"] == 159200
+    assert cfg_data["plans"]["plus"]["coinCost"] == 319200
+
+    visitor = "ip:test_quota_visitor"
+    # 3 Quick checks allowed, 4th blocked
+    for _ in range(3):
+        ok, _, _ = check_guest_quota(visitor, "quick", consume=True)
+        assert ok is True
+    ok, _, _ = check_guest_quota(visitor, "quick", consume=True)
+    assert ok is False
+
+    # 1 Full site review allowed, 2nd blocked
+    ok, _, _ = check_guest_quota(visitor, "deep", consume=True)
+    assert ok is True
+    ok, _, _ = check_guest_quota(visitor, "deep", consume=True)
+    assert ok is False
+
+    # 1 Live Preview per day cap
+    ok, _, _ = check_guest_quota(visitor, "live", consume=True)
+    assert ok is True
+    ok, reason, _ = check_guest_quota(visitor, "live", consume=True)
+    assert ok is False
+    assert "Daily Live Preview" in reason
+
+
+def test_responsive_header_buttons_and_modals_present(client):
+    """Verify icon-nav buttons, DPGNotes account modal, and Plans modal markers exist cleanly."""
+    res = client.get("/")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    for marker in ['id="btnDpgAuth"', 'id="btnQuotaPlan"', 'id="btnNavHistory"', 'id="btnScrollAudit"', 'class="btn-text-nav"', 'id="dpgAuthModal"', 'id="planUpgradeModal"']:
+        assert marker in html
+
+

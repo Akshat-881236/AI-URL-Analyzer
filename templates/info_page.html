@@ -42,8 +42,21 @@
         </a>
 
         <div class="header-actions">
-          <a href="/history" class="btn btn-outline btn-sm">Audit History</a>
-          <a href="/" class="btn btn-primary btn-sm">Start New Check</a>
+          <a href="/history" class="btn btn-outline btn-sm" title="Audit History" aria-label="Audit History">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+            <span class="btn-text-nav">Audit History</span>
+          </a>
+          <a href="/" class="btn btn-primary btn-sm" title="New Audit" aria-label="New Audit">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="16"></line>
+              <line x1="8" y1="12" x2="16" y2="12"></line>
+            </svg>
+            <span class="btn-text-nav">Start New Check</span>
+          </a>
         </div>
       </div>
     </header>

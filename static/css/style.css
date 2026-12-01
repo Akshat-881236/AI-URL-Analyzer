@@ -1879,22 +1879,31 @@ body {
     padding: 0 0.85rem;
   }
 
-  /* Header Navbar Mobile Layout */
+  /* Header Navbar Mobile Layout: icon-based right action buttons on narrow screens */
   .header-inner {
-    height: 3.75rem;
+    height: 3.65rem;
+    gap: 0.4rem;
   }
   .brand-title {
-    font-size: 1.05rem;
+    font-size: 0.98rem;
+    white-space: nowrap;
   }
   .engine-badge {
-    display: none; /* Hide badge on mobile so logo & button never wrap! */
+    display: none;
   }
   .header-actions {
-    gap: 0.5rem;
+    gap: 0.35rem;
+    flex-shrink: 0;
   }
-  .btn-sm {
-    padding: 0.35rem 0.65rem;
+  .header-actions .btn-sm {
+    padding: 0.44rem;
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
     font-size: 0.78rem;
+  }
+  .header-actions .btn-text-nav {
+    display: none;
   }
 
   /* Hero Section */
@@ -3737,8 +3746,25 @@ input:focus-visible {
 @media (max-width: 640px) {
   .footer-inner {
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.75rem;
     text-align: center;
+  }
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.55rem 0.9rem;
+  }
+  .quota-status-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .plans-cards-grid {
+    grid-template-columns: 1fr;
+  }
+  .auth-inline-row {
+    flex-direction: column;
   }
   .info-hero-card,
   .info-article-card {
@@ -3753,6 +3779,358 @@ input:focus-visible {
   .http-error-code {
     font-size: 2.75rem;
   }
+}
+
+/* ==========================================================================
+   DPGNotes Auth, Quotas, Plans & Delete History Controls
+   ========================================================================== */
+.quota-status-bar {
+  margin-top: 0.85rem;
+  padding: 0.55rem 0.85rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.78rem;
+  color: #334155;
+}
+
+.quota-summary-text {
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.btn-link-quota {
+  background: none;
+  border: none;
+  color: #4f46e5;
+  font-weight: 700;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+  padding: 0.2rem 0.45rem;
+  border-radius: 6px;
+}
+
+.btn-link-quota:hover {
+  background: rgba(79, 70, 229, 0.08);
+  text-decoration: underline;
+}
+
+.history-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.btn-hist-delete {
+  background: #fef2f2;
+  color: #dc2626;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  padding: 0.28rem 0.55rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btn-hist-delete:hover {
+  background: #fee2e2;
+}
+
+.auth-modal-dialog {
+  max-width: 480px;
+}
+
+.plan-modal-dialog {
+  max-width: 780px;
+}
+
+.btn-full {
+  width: 100%;
+  justify-content: center;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  color: #64748b;
+  font-size: 0.76rem;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.auth-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.auth-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.58rem 0.75rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  font-family: inherit;
+  color: #0f172a;
+  background: #ffffff;
+}
+
+.auth-input:focus {
+  outline: 2px solid rgba(79, 70, 229, 0.25);
+  border-color: #4f46e5;
+}
+
+.auth-inline-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.auth-form-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.25rem;
+}
+
+.btn-text-link {
+  background: none;
+  border: none;
+  color: #4f46e5;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+
+.btn-text-link:hover {
+  text-decoration: underline;
+}
+
+.auth-error-msg {
+  font-size: 0.8rem;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 0.5rem 0.7rem;
+}
+
+.auth-error-msg.success {
+  color: #065f46;
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.auth-step-note {
+  font-size: 0.82rem;
+  color: #334155;
+  background: #f1f5f9;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+}
+
+.dpg-profile-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-bottom: 1rem;
+}
+
+.dpg-profile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.dpg-profile-name {
+  font-weight: 700;
+  font-size: 1rem;
+  color: #0f172a;
+}
+
+.dpg-profile-email {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.dpg-verified-badge {
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+}
+
+.dpg-profile-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.65rem;
+}
+
+.dpg-stat-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.dpg-stat-k {
+  display: block;
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.dpg-stat-v {
+  font-size: 0.95rem;
+  color: #0f172a;
+}
+
+.dpg-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.plan-current-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.8rem 1rem;
+  margin-bottom: 0.85rem;
+}
+
+.plan-current-sub {
+  font-size: 0.78rem;
+  color: #475569;
+  margin-top: 0.2rem;
+}
+
+.plan-coins-pill {
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 700;
+  font-size: 0.8rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+}
+
+.plans-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.plan-tier-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.plan-tier-card.featured {
+  border-color: #6366f1;
+  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.1);
+}
+
+.plan-tier-name {
+  font-weight: 800;
+  font-size: 0.98rem;
+  color: #0f172a;
+}
+
+.plan-tier-price {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #4f46e5;
+}
+
+.plan-tier-price span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.plan-tier-features {
+  margin: 0.3rem 0 0.65rem 1.05rem;
+  padding: 0;
+  font-size: 0.78rem;
+  color: #334155;
+  line-height: 1.55;
+}
+
+.plan-tier-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+.manual-checkout-box {
+  margin-top: 1rem;
+  padding: 0.95rem;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+}
+
+.manual-checkout-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
+
+.manual-checkout-note {
+  font-size: 0.78rem;
+  color: #334155;
+  margin: 0 0 0.7rem;
+  line-height: 1.5;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  align-items: center;
 }
 
 /* ==========================================================================

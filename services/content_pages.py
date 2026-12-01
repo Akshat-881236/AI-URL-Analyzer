@@ -64,13 +64,26 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
                 "id": "saving-and-exporting",
                 "title": "4. Saving History, Printing & Exporting",
                 "paragraphs": [
-                    "Every completed scan is kept privately inside your own web browser so you can reopen past results whenever you return. When saved records exist on your device, the Audit History button appears right in the top bar.",
-                    "You can also visit /history directly to open your saved reports list, download a JSON copy for your records, or print a clean PDF summary to share with your team or clients."
+                    "Every completed scan for guests is kept privately inside your own web browser so you can reopen past results whenever you return. If you sign in with a verified DPGNotes account, your past reports sync cleanly to your cloud workspace and any saved reports from this browser move with your account automatically.",
+                    "You can visit /history directly to view, open, remove individual items, or clear your saved reports. You can also manage or remove synced history directly inside your DPGNotes Contributor Dashboard."
                 ],
                 "bullets": [
                     "Click Audit History in the header or report bar to switch between past scans.",
-                    "Use Clear All inside the history window whenever you want to wipe saved browser records.",
+                    "Delete single reports individually or click Clear All to remove saved history.",
                     "Click Print / PDF for a printer-friendly layout without extra navigation clutter."
+                ]
+            },
+            {
+                "id": "quotas-and-plans",
+                "title": "5. Free Allowances & Optional Paid Plans",
+                "paragraphs": [
+                    "Every visitor gets generous monthly access without paying: up to 3 Quick Checks per month, 1 Full Site Review per month, and up to 5 Live Previews per month (with up to 1 Live Preview per day).",
+                    "Need higher daily limits? Sign in with DPGNotes to upgrade for 30 days using earned DPGCoins (800 DPGCoins equal 1 INR, activated automatically right away) or manual UPI verification through official DPGNotes channels."
+                ],
+                "bullets": [
+                    "Go Plan (99 INR or 79,200 DPGCoins / 30 days): 5 Quick Checks, 1 Live Preview, and 3 Full Site Reviews daily.",
+                    "Pro Plan (199 INR or 1,59,200 DPGCoins / 30 days): 15 Quick Checks, 5 Live Previews, and 8 Full Site Reviews daily.",
+                    "Plus Plan (399 INR or 3,19,200 DPGCoins / 30 days): 25 Quick Checks, 10 Live Previews, and 14 Full Site Reviews daily."
                 ]
             }
         ]
@@ -92,26 +105,28 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "id": "what-we-process",
-                "title": "2. Information Used During a Scan",
+                "title": "2. Information Used During a Scan or Sign-In",
                 "paragraphs": [
-                    "When you submit a public website link, we retrieve the publicly available page content at that address in order to measure titles, headings, links, images, and page readability. Once your report is returned to your browser, you control what happens next.",
-                    "We do not ask for passwords, private logins, payment card numbers, or private account credentials, and you should never enter private or restricted links into this tool."
+                    "When you submit a public website link, we retrieve the publicly available page content at that address to measure titles, headings, links, images, and readability.",
+                    "If you choose to sign in with your DPGNotes account (using DPGNotes verification or your registered email, ID, and password), DPGNotes verifies your identity and links your Contributor profile so your audit reports, quota balance, and DPGCoins purchases sync across devices cleanly."
                 ],
                 "bullets": [
                     "Submitted public URLs are fetched only to generate the requested report.",
-                    "Basic request rate protections help keep the service reliable for everyone.",
-                    "We never sell, rent, or trade your browsing activity or audit results to third-party advertisers."
+                    "Guests never need an account to run monthly free scans; signed-in DPGNotes users enjoy cloud-synced report history.",
+                    "We never sell, rent, or trade your browsing activity, credentials, or audit results to third-party advertisers."
                 ]
             },
             {
                 "id": "local-history",
-                "title": "3. Reports Saved in Your Browser",
+                "title": "3. Managing or Deleting Your Report History",
                 "paragraphs": [
-                    "Your past audit reports are saved locally inside your own web browser so you can reopen them later without signing in. Because those records live on your device rather than a shared public directory, opening a report link on a different browser or after clearing browser storage will show an Audit History Not Found notice."
+                    "For guests, completed reports are saved locally in your own web browser. When you sign in with DPGNotes, any saved reports in your current browser automatically transfer into your DPGNotes cloud history so you can open them later from either site.",
+                    "You remain in full control of your saved records at every step:"
                 ],
                 "bullets": [
-                    "You can delete saved reports anytime using the Clear All button in Audit History.",
-                    "Clearing site data in your browser settings also removes saved reports immediately."
+                    "Remove any single report or click Clear All anytime from Audit History on this site.",
+                    "View, open, or delete your synced reports from the DPGNotes Contributor Dashboard under Audit History & Plans.",
+                    "Guest users can also remove local reports directly by clearing browser site storage."
                 ]
             },
             {
@@ -159,7 +174,15 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "id": "informational-nature",
-                "title": "3. Informational Guidance Only",
+                "title": "3. Quotas, Paid Plans & DPGCoins Purchases",
+                "paragraphs": [
+                    "Freemium visitors receive up to 3 Quick Checks per month, 1 Full Site Review per month, and up to 5 Live Previews per month (capped at 1 Live Preview per day). Each single-use audit session token authorizes one scan and expires automatically once used.",
+                    "Signed-in DPGNotes users may upgrade for 30 days to Go (99 INR or 79,200 DPGCoins), Pro (199 INR or 1,59,200 DPGCoins), or Plus (399 INR or 3,19,200 DPGCoins), calculated at 800 DPGCoins per 1 INR. Upgrades redeemed with DPGCoins activate automatically right away and transfer the redeemed coins directly to the platform admin vault. Manual INR payments must be sent only through the official DPGNotes payment channel (UPI 9953854901@ybl or phone 9953854901) with proof shared via akshatpsd2005@gmail.com or its.akshatnetworkhub23@gmail.com for admin review."
+                ]
+            },
+            {
+                "id": "guidance-notice",
+                "title": "4. Informational Guidance Only",
                 "paragraphs": [
                     "Audit scores, checklist notices, and improvement suggestions are offered as helpful guidance based on what was observed on the public webpage at the time of your scan. Search engines frequently update how they rank pages, so no audit tool can promise a specific search position or traffic outcome."
                 ]
@@ -202,7 +225,8 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
                     "Only essential functionality uses storage in your browser:"
                 ],
                 "bullets": [
-                    "Essential Audit History Storage: Keeps copies of the reports you generate so your Audit History list works instantly without an account.",
+                    "Essential Audit History Storage: Keeps copies of recent reports on your device so guests can reopen past scans quickly.",
+                    "Signed-In Session Storage: Keeps your verified DPGNotes session and synced cloud preference active safely.",
                     "No Third-Party Ad Trackers: We do not place cross-site behavioral advertising cookies or sell audience profiles."
                 ]
             },
@@ -210,10 +234,11 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
                 "id": "managing-storage",
                 "title": "3. Managing or Clearing Your Data",
                 "paragraphs": [
-                    "You stay in complete control of what stays on your device. You can delete saved audit history at any time in two ways:"
+                    "You stay in complete control of your saved reports. You can remove individual audits or clear all saved records at any time:"
                 ],
                 "bullets": [
-                    "Open Audit History inside the app and click Clear All.",
+                    "Open Audit History inside the app and remove single records or click Clear All.",
+                    "If signed in with DPGNotes, manage or delete synced history from either platform.",
                     "Open your web browser's Privacy or Site Data settings and clear storage for this site."
                 ]
             },
@@ -261,7 +286,8 @@ INFO_PAGES: Dict[str, Dict[str, Any]] = {
                     "The following activities are strictly unwelcome on this platform:"
                 ],
                 "bullets": [
-                    "Attempting to bypass access controls, alter session addresses manually, or embed the tool without permission.",
+                    "Attempting to bypass access controls, reuse expired single-use action tokens, manipulate session addresses, or embed the tool without permission.",
+                    "Trying to evade free monthly or daily quota limits, submitting falsified payment references, or bypassing official verification.",
                     "Using repeated automated scans to harass, disrupt, or slow down another person's website.",
                     "Uploading, requesting, or distributing harmful links, malware hosts, or unlawful content.",
                     "Harassing contributors, website owners, or fellow users in feedback or issue reports."
