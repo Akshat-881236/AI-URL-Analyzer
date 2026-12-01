@@ -4,6 +4,14 @@
  */
 
 document.addEventListener("DOMContentLoaded", () => {
+  // Mount hidden section templates dynamically so initial HTML stays clean and readable
+  ["loaderAndErrorTemplate", "resultsDashboardTemplate", "modalsTemplate"].forEach((tplId) => {
+    const tpl = document.getElementById(tplId);
+    if (tpl && tpl.content) {
+      tpl.replaceWith(tpl.content.cloneNode(true));
+    }
+  });
+
   // State
   let currentAuditData = null;
   let activeChecklistFilter = "all";
@@ -603,13 +611,13 @@ document.addEventListener("DOMContentLoaded", () => {
       terminalBody.innerHTML = "";
 
       const agenticLogs = [
-        { delay: 300, tag: "[PERIMETER]", text: "Validating DNS, IP range & anti-SSRF protections..." },
-        { delay: 2000, tag: "[HTTP_FETCH]", text: "Fetching root HTML payload and inspecting TLS security headers..." },
-        { delay: 4500, tag: "[RUNTIME]", text: "Inspecting full-stack framework fingerprints & hydration payloads (__NEXT_DATA__ / Vue)..." },
-        { delay: 8000, tag: "[DISCOVERY]", text: "Agentic bot mapping internal link architecture and semantic routing..." },
-        { delay: 13000, tag: "[EXPLORE]", text: "Crawling key architectural routes (/about, /features, /docs, /pricing)..." },
-        { delay: 19000, tag: "[AI_SYNTH]", text: "Synthesizing cross-page topical depth & strategic roadmap with Gemini..." },
-        { delay: 26000, tag: "[COMPILED]", text: "Compiling multi-page architecture report and deterministic 0-100 scorecards..." }
+        { delay: 300, tag: "[CONNECT]", text: "Checking website reachability and secure connection..." },
+        { delay: 2000, tag: "[FETCH]", text: "Loading page HTML and verifying redirects..." },
+        { delay: 4500, tag: "[CONTENT]", text: "Reading page title, description, headings, and structured data..." },
+        { delay: 8000, tag: "[LINKS]", text: "Mapping internal navigation links across the website..." },
+        { delay: 13000, tag: "[PAGES]", text: "Reviewing key subpages such as About, Resources, and Guides..." },
+        { delay: 19000, tag: "[NOTES]", text: "Preparing clear recommendations and page overview..." },
+        { delay: 26000, tag: "[READY]", text: "Finishing full website review and report..." }
       ];
 
       terminalTimeouts = agenticLogs.map((log) => {
@@ -1183,16 +1191,19 @@ document.addEventListener("DOMContentLoaded", () => {
    * Render Full-Stack Runtime Content Rendering & Hydration
    */
   function renderRuntimeRendering(runtime) {
-    document.getElementById("rFramework").textContent = runtime.framework || "Standard Web Architecture";
-    document.getElementById("rStrategy").textContent = runtime.rendering_strategy || "Server-Side Rendered (SSR)";
-    document.getElementById("rCrawlability").textContent = runtime.crawlability_verdict || "Crawlable";
+    document.getElementById("rFramework").textContent = runtime.framework || "Standard Web";
+    document.getElementById("rStrategy").textContent = runtime.rendering_strategy || "Direct Server HTML";
+    document.getElementById("rCrawlability").textContent = runtime.crawlability_verdict || "Search Ready";
 
     const hydrationEl = document.getElementById("rHydration");
-    if (runtime.hydration_payload_detected) {
-      hydrationEl.textContent = `${runtime.hydration_details?.type || "Hydration"} (Active)`;
+    if (runtime.runtime_rendered) {
+      hydrationEl.textContent = "Loaded dynamically in browser";
+      hydrationEl.className = "r-val text-success";
+    } else if (runtime.hydration_payload_detected) {
+      hydrationEl.textContent = "Preloaded page data";
       hydrationEl.className = "r-val text-success";
     } else {
-      hydrationEl.textContent = "None (Pure Static/CSR)";
+      hydrationEl.textContent = "Included in initial page";
       hydrationEl.className = "r-val";
     }
 
@@ -1204,13 +1215,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const verdictBadge = document.getElementById("runtimeVerdictBadge");
     if (verdictBadge) {
-      verdictBadge.textContent = runtime.rendering_strategy || "Server Rendered";
+      verdictBadge.textContent = runtime.crawlability_verdict || "Search Ready";
     }
 
     const list = document.getElementById("runtimeInsightsList");
     if (list) {
       list.innerHTML = "";
-      const insights = runtime.runtime_insights || ["Server-Side rendered HTML document."];
+      const insights = runtime.runtime_insights || ["Page content is readable by search engines."];
       insights.forEach((ins) => {
         const li = document.createElement("li");
         li.textContent = ins;
@@ -1279,35 +1290,20 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /**
-   * Render Environment & Client Telemetry
+   * Render Viewing Context (Visitor browser details only — never expose server/system internals)
    */
   function renderEnvironmentTelemetry(env) {
-    if (!env || !env.client || !env.server) return;
+    if (!env || !env.client) return;
     const c = env.client;
-    const s = env.server;
 
     const elBrowser = document.getElementById("envBrowser");
-    if (elBrowser) elBrowser.textContent = `${c.browser_name} (${c.layout_engine} engine)`;
-
-    const elOs = document.getElementById("envOs");
-    if (elOs) elOs.textContent = `${c.os_name} ${c.os_version || ""}`.trim();
+    if (elBrowser) elBrowser.textContent = c.browser_name || "Standard Browser";
 
     const elDevice = document.getElementById("envDevice");
-    if (elDevice) elDevice.textContent = `${c.device_type} (Lang: ${c.accept_language || "en"})`;
+    if (elDevice) elDevice.textContent = c.device_type || "Desktop";
 
-    const elHints = document.getElementById("envClientHints");
-    if (elHints) elHints.textContent = c.client_hints_present ? "Active (Sec-CH-UA Supported)" : "Standard User-Agent Header";
-
-    const elPython = document.getElementById("envPython");
-    if (elPython) elPython.textContent = `Python ${s.python_version} (Flask ${s.flask_version})`;
-
-    const elHost = document.getElementById("envHost");
-    if (elHost) elHost.textContent = s.deployment_environment;
-
-    const elModel = document.getElementById("envModel");
-    if (elModel && currentAuditData?.ai_recommendations?.model_used) {
-      elModel.textContent = currentAuditData.ai_recommendations.model_used;
-    }
+    const elLang = document.getElementById("envLanguage");
+    if (elLang) elLang.textContent = c.accept_language || "en-US";
   }
 
   /**
@@ -1387,28 +1383,109 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  function isSafeHref(url) {
+    return typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://") || url.startsWith("mailto:"));
+  }
+
+  function createSafeLinkEl(label, url, className = "schema-ref-link") {
+    const a = document.createElement("a");
+    a.className = className;
+    a.href = isSafeHref(url) ? url : "#";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = label || url;
+    return a;
+  }
+
   /**
-   * Module 4: Render Structured Data & JSON-LD Entity Graph
+   * Structured Data & Owner Information Renderer
    */
   function renderStructuredData(structured) {
     if (!structured) return;
 
     const badge = document.getElementById("structuredScoreBadge");
     if (badge) {
-      badge.textContent = `Schema Health: ${structured.score || 0}/100`;
+      badge.textContent = `Markup Score: ${structured.score || 0}/100`;
       badge.style.background = structured.has_structured_data ? "var(--success-bg)" : "var(--warning-bg)";
       badge.style.color = structured.has_structured_data ? "var(--success-text)" : "var(--warning-text)";
     }
 
+    // 1. Owner, Author & Organization Summary
+    const ownerSection = document.getElementById("ownerOrgSection");
+    const ownerGrid = document.getElementById("ownerOrgGrid");
+    if (ownerGrid && ownerSection) {
+      ownerGrid.innerHTML = "";
+      const owners = structured.owner_and_organization || [];
+      if (owners.length === 0) {
+        ownerSection.classList.add("hidden");
+      } else {
+        ownerSection.classList.remove("hidden");
+        owners.forEach((o) => {
+          const card = document.createElement("div");
+          card.className = "owner-org-card";
+
+          const top = document.createElement("div");
+          top.className = "owner-org-top";
+
+          const nameWrap = document.createElement("div");
+          nameWrap.className = "owner-name-wrap";
+          if (o.primary_url && isSafeHref(o.primary_url)) {
+            const nameLink = createSafeLinkEl(o.name, o.primary_url, "owner-name-link");
+            nameWrap.appendChild(nameLink);
+          } else {
+            const nameSpan = document.createElement("span");
+            nameSpan.className = "owner-name-text";
+            nameSpan.textContent = o.name;
+            nameWrap.appendChild(nameSpan);
+          }
+
+          const roleBadge = document.createElement("span");
+          roleBadge.className = "entity-type-badge";
+          roleBadge.textContent = o.job_title || o.role || o.schema_type;
+
+          top.appendChild(nameWrap);
+          top.appendChild(roleBadge);
+          card.appendChild(top);
+
+          if (o.description) {
+            const desc = document.createElement("p");
+            desc.className = "owner-org-desc";
+            desc.textContent = o.description;
+            card.appendChild(desc);
+          }
+
+          if (o.rating_summary) {
+            const ratingEl = document.createElement("div");
+            ratingEl.className = "owner-rating-line";
+            ratingEl.textContent = `Rating: ${o.rating_summary}`;
+            card.appendChild(ratingEl);
+          }
+
+          if (o.links && o.links.length > 0) {
+            const linksRow = document.createElement("div");
+            linksRow.className = "schema-links-row";
+            o.links.slice(0, 5).forEach((lnk) => {
+              linksRow.appendChild(createSafeLinkEl(lnk.label, lnk.url, "schema-link-pill"));
+            });
+            card.appendChild(linksRow);
+          }
+
+          ownerGrid.appendChild(card);
+        });
+      }
+    }
+
+    // 2. Deduplicated Human-Readable Schema Summary Cards with Hyperlinks
     const grid = document.getElementById("structuredEntitiesGrid");
     if (grid) {
       grid.innerHTML = "";
-      const entities = structured.validated_entities || [];
+      const summaries = structured.entity_summaries || [];
+      const fallbackEntities = structured.validated_entities || [];
 
-      if (entities.length === 0) {
-        grid.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">No Schema.org JSON-LD entities detected on this page. Consider adding Organization, WebSite, or Article schemas.</div>`;
-      } else {
-        entities.forEach((ent) => {
+      if (summaries.length === 0 && fallbackEntities.length === 0) {
+        grid.innerHTML = `<div class="text-muted" style="padding: 0.75rem;">No Schema.org structured data was found on this page.</div>`;
+      } else if (summaries.length > 0) {
+        summaries.forEach((ent) => {
           const card = document.createElement("div");
           card.className = "entity-card";
 
@@ -1421,61 +1498,87 @@ document.addEventListener("DOMContentLoaded", () => {
 
           const status = document.createElement("span");
           status.className = `badge-subtle ${ent.is_valid ? "text-success" : "text-danger"}`;
-          status.textContent = ent.is_valid ? "Valid" : "Issues Found";
+          status.textContent = ent.is_valid ? "Valid" : "Needs Review";
 
           header.appendChild(typeName);
           header.appendChild(status);
+          card.appendChild(header);
+
+          if (ent.name) {
+            const titleDiv = document.createElement("div");
+            titleDiv.className = "entity-summary-title";
+            if (ent.primary_url && isSafeHref(ent.primary_url)) {
+              titleDiv.appendChild(createSafeLinkEl(ent.name, ent.primary_url, "entity-title-link"));
+            } else {
+              titleDiv.textContent = ent.name;
+            }
+            card.appendChild(titleDiv);
+          }
 
           const table = document.createElement("div");
           table.className = "entity-props-table";
-
-          const raw = ent.raw_data || {};
-          const keys = Object.keys(raw).filter((k) => !k.startsWith("@")).slice(0, 5);
-
-          keys.forEach((k) => {
+          (ent.facts || []).forEach((fact) => {
             const row = document.createElement("div");
             row.className = "entity-prop-row";
 
             const pk = document.createElement("span");
             pk.className = "entity-prop-name";
-            pk.textContent = k;
+            pk.textContent = fact.label;
 
             const pv = document.createElement("span");
             pv.className = "entity-prop-val";
-            const val = typeof raw[k] === "object" ? (raw[k]["@type"] || raw[k]["name"] || JSON.stringify(raw[k])) : String(raw[k]);
-            pv.textContent = val;
-            pv.title = val;
+            if (isSafeHref(fact.value)) {
+              pv.appendChild(createSafeLinkEl(fact.value, fact.value, "schema-inline-link"));
+            } else {
+              pv.textContent = fact.value;
+              pv.title = fact.value;
+            }
 
             row.appendChild(pk);
             row.appendChild(pv);
             table.appendChild(row);
           });
-
-          card.appendChild(header);
           card.appendChild(table);
+
+          if (ent.links && ent.links.length > 0) {
+            const linksWrap = document.createElement("div");
+            linksWrap.className = "schema-links-row";
+            ent.links.slice(0, 6).forEach((lnk) => {
+              linksWrap.appendChild(createSafeLinkEl(lnk.label, lnk.url, "schema-link-pill"));
+            });
+            card.appendChild(linksWrap);
+          }
+
           grid.appendChild(card);
         });
       }
     }
 
-    // Graph Edge List
+    // 3. Connected Entities & References (Human-readable with clickable links)
     const graphList = document.getElementById("schemaGraphList");
     if (graphList) {
       graphList.innerHTML = "";
-      const edges = structured.graph_edges || [];
-      if (edges.length === 0) {
-        graphList.innerHTML = `<div class="text-muted" style="padding: 0.5rem;">No entity relationship edges discovered.</div>`;
+      const relSummaries = structured.relationship_summaries || [];
+      if (relSummaries.length === 0) {
+        graphList.innerHTML = `<div class="text-muted" style="padding: 0.5rem;">No linked entity relationships detected.</div>`;
       } else {
-        edges.forEach((edge) => {
+        relSummaries.forEach((rel) => {
           const item = document.createElement("div");
           item.className = "graph-edge-item";
 
           const relTag = document.createElement("span");
           relTag.className = "graph-rel-tag";
-          relTag.textContent = edge.relationship;
+          relTag.textContent = rel.relationship_label;
 
           const desc = document.createElement("span");
-          desc.textContent = `${edge.source} ➔ ${edge.target}`;
+          desc.textContent = `${rel.source_label} → `;
+          if (rel.target_url && isSafeHref(rel.target_url)) {
+            desc.appendChild(createSafeLinkEl(rel.target_label, rel.target_url, "schema-inline-link"));
+          } else {
+            const tgtSpan = document.createElement("span");
+            tgtSpan.textContent = rel.target_label;
+            desc.appendChild(tgtSpan);
+          }
 
           item.appendChild(relTag);
           item.appendChild(desc);
@@ -1495,7 +1598,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (countBadge) countBadge.textContent = `${formBot.forms_count || 0}`;
 
     const modeBadge = document.getElementById("botModeBadge");
-    if (modeBadge) modeBadge.textContent = formBot.mode || "Mode A (Passive)";
+    if (modeBadge) modeBadge.textContent = "Read-Only Check";
 
     const formsList = document.getElementById("discoveredFormsList");
     if (formsList) {
@@ -1579,23 +1682,60 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  let livePollTimer = null;
+
   /**
-   * Module 2: Live Snapshot Scrubber Initializer
+   * Live Page Load Preview Initializer (15 Snapshots every 4 Seconds)
    */
   function initLiveAuditSection(url) {
     if (!url) return;
     liveSnapshots = [];
     currentSnapIndex = 0;
     pausePlayback();
+    if (livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+
+    const addrEl = document.getElementById("livePreviewAddress");
+    if (addrEl) addrEl.textContent = url;
+
+    const statusBadge = document.getElementById("livePreviewStatusBadge");
+    if (statusBadge) statusBadge.textContent = "Ready";
+
+    const imgEl = document.getElementById("snapScreenshotImg");
+    const placeholderEl = document.getElementById("snapScreenshotPlaceholder");
+    if (imgEl) {
+      imgEl.src = "";
+      imgEl.classList.add("hidden");
+    }
+    if (placeholderEl) placeholderEl.classList.remove("hidden");
 
     const notice = document.getElementById("liveAuditStatusNotice");
     if (notice) {
-      notice.innerHTML = `<span class="dot-indicator green"></span><span>Ready. Click "Run 45s Live Audit" to launch headless Chromium live temporal capture.</span>`;
+      notice.innerHTML = `<span class="dot-indicator green"></span><span>Click "Start Live Preview" to watch how this page loads across 15 snapshots (4-second intervals).</span>`;
     }
   }
 
+  function refreshTimelineTicks() {
+    const ticksWrap = document.getElementById("snapshotTimelineTicks");
+    if (!ticksWrap) return;
+    ticksWrap.innerHTML = "";
+    liveSnapshots.forEach((snap, idx) => {
+      const seg = document.createElement("div");
+      seg.className = `timeline-tick-seg ${snap.mutation_count > 0 ? "mutated" : ""} ${idx === currentSnapIndex ? "active" : ""}`;
+      const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : (idx * 4).toFixed(1);
+      seg.title = `Snapshot #${snap.snapshot_number} (${sec}s): ${snap.page_title}`;
+      seg.addEventListener("click", () => {
+        pausePlayback();
+        seekSnapshot(idx);
+      });
+      ticksWrap.appendChild(seg);
+    });
+  }
+
   /**
-   * Trigger Live Audit Session
+   * Trigger Live Preview Session (15 Snapshots @ 4s intervals with backend screenshot capture)
    */
   async function runLiveAuditSession() {
     if (!currentAuditData || !currentAuditData.summary?.final_url) {
@@ -1606,58 +1746,95 @@ document.addEventListener("DOMContentLoaded", () => {
     const targetUrl = currentAuditData.summary.final_url;
     const btn = document.getElementById("btnTriggerLiveAudit");
     const notice = document.getElementById("liveAuditStatusNotice");
+    const statusBadge = document.getElementById("livePreviewStatusBadge");
 
     if (btn) btn.disabled = true;
+    if (statusBadge) statusBadge.textContent = "Capturing...";
     if (notice) {
-      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Running 45-second live Playwright session (capturing 90 snapshots at 2/sec)...</span>`;
+      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Loading page in a virtual browser and capturing 15 snapshots every 4 seconds...</span>`;
     }
 
     try {
-      const res = await fetch("/api/live-audit/snapshots", {
+      const res = await fetch("/api/live-audit/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: targetUrl, session_id: currentAuditData.session_id })
       });
 
       if (!res.ok) {
-        throw new Error(`Session failed with status ${res.status}`);
+        throw new Error(`Preview request failed with status ${res.status}`);
       }
 
-      const result = await res.json();
-      liveSnapshots = result.snapshots || [];
+      const startData = await res.json();
 
-      if (notice) {
-        const mutations = result.comparison ? result.comparison.total_mutations_observed : 0;
-        notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture complete! 90 snapshots recorded across 45.0s (${mutations} mutations observed).</span>`;
+      if (startData.status === "completed") {
+        liveSnapshots = startData.snapshots || [];
+        if (liveSnapshotScrubber) {
+          liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
+        }
+        refreshTimelineTicks();
+        seekSnapshot(0);
+        startPlayback();
+        if (statusBadge) statusBadge.textContent = "Completed";
+        if (notice) {
+          notice.innerHTML = `<span class="dot-indicator green"></span><span>Preview ready: ${liveSnapshots.length} snapshots captured across 56 seconds (4s intervals).</span>`;
+        }
+        if (btn) btn.disabled = false;
+        showToast("Live preview captured successfully!");
+        return;
       }
 
-      // Populate Timeline Ticks
-      const ticksWrap = document.getElementById("snapshotTimelineTicks");
-      if (ticksWrap) {
-        ticksWrap.innerHTML = "";
-        liveSnapshots.forEach((snap, idx) => {
-          const seg = document.createElement("div");
-          seg.className = `timeline-tick-seg ${snap.mutation_count > 0 ? "mutated" : ""}`;
-          seg.title = `Snapshot #${snap.snapshot_number} (${(idx * 0.5).toFixed(1)}s): ${snap.page_title}`;
-          seg.addEventListener("click", () => {
-            pausePlayback();
-            seekSnapshot(idx);
-          });
-          ticksWrap.appendChild(seg);
-        });
-      }
+      // Progressive background browser streaming
+      const liveSessionId = startData.session_id;
+      let lastRenderedCount = 0;
 
-      // Seek to first snapshot and start playback
-      seekSnapshot(0);
-      startPlayback();
-      showToast("45s Live Audit captured successfully!");
+      if (livePollTimer) clearInterval(livePollTimer);
+      livePollTimer = setInterval(async () => {
+        try {
+          const pollRes = await fetch(`/api/live-audit/status/${encodeURIComponent(liveSessionId)}`);
+          if (!pollRes.ok) return;
+          const pollData = await pollRes.json();
+          const incoming = pollData.snapshots || [];
+
+          if (incoming.length > lastRenderedCount) {
+            liveSnapshots = incoming;
+            lastRenderedCount = incoming.length;
+            if (liveSnapshotScrubber) {
+              liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
+            }
+            refreshTimelineTicks();
+            seekSnapshot(liveSnapshots.length - 1);
+            if (notice) {
+              notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${liveSnapshots.length} of 15 (${((liveSnapshots.length - 1) * 4).toFixed(0)}s)...</span>`;
+            }
+          }
+
+          if (pollData.status === "completed") {
+            clearInterval(livePollTimer);
+            livePollTimer = null;
+            liveSnapshots = incoming;
+            if (liveSnapshotScrubber) {
+              liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
+            }
+            refreshTimelineTicks();
+            if (statusBadge) statusBadge.textContent = "Completed";
+            if (notice) {
+              notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (4s intervals) are ready to replay.</span>`;
+            }
+            if (btn) btn.disabled = false;
+            showToast("All 15 live snapshots captured!");
+          }
+        } catch (pollErr) {
+          // Wait for next poll tick
+        }
+      }, 2000);
     } catch (err) {
+      if (statusBadge) statusBadge.textContent = "Unavailable";
       if (notice) {
-        notice.innerHTML = `<span class="dot-indicator red"></span><span>Live audit error: ${err.message}. Retrying or falling back to static baseline.</span>`;
+        notice.innerHTML = `<span class="dot-indicator red"></span><span>Live preview could not start (${err.message}). Please try again.</span>`;
       }
-      showToast("Live audit encountered an issue.");
-    } finally {
       if (btn) btn.disabled = false;
+      showToast("Live preview encountered an issue.");
     }
   }
 
@@ -1674,32 +1851,46 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (liveSnapshotScrubber) liveSnapshotScrubber.value = idx;
 
+    const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : (idx * 4).toFixed(1);
+    const totalCount = liveSnapshots.length || 15;
+
     const timeIndicator = document.getElementById("snapshotTimestampIndicator");
     if (timeIndicator) {
-      const sec = (idx * 0.5).toFixed(1);
-      timeIndicator.textContent = `${sec}s / 45.0s \u2022 Snapshot ${idx + 1} of 90`;
+      timeIndicator.textContent = `${sec}s / 56.0s \u2022 Snapshot ${idx + 1} of ${totalCount}`;
+    }
+
+    // Show backend-captured virtual screenshot
+    const imgEl = document.getElementById("snapScreenshotImg");
+    const placeholderEl = document.getElementById("snapScreenshotPlaceholder");
+    if (imgEl && snap.screenshot_b64) {
+      imgEl.src = snap.screenshot_b64;
+      imgEl.classList.remove("hidden");
+      if (placeholderEl) placeholderEl.classList.add("hidden");
     }
 
     const titleEl = document.getElementById("snapPageTitle");
-    if (titleEl) titleEl.textContent = snap.page_title || "(No title mounted)";
+    if (titleEl) titleEl.textContent = snap.page_title || "(No title shown)";
 
     const elemEl = document.getElementById("snapElementCount");
     if (elemEl) elemEl.textContent = `${snap.dom_element_count || 0} elements`;
 
-    const hashEl = document.getElementById("snapMerkleHash");
-    if (hashEl) hashEl.textContent = snap.merkle_root_hash ? snap.merkle_root_hash.slice(0, 24) + "..." : "---";
+    const elapsedEl = document.getElementById("snapElapsedTime");
+    if (elapsedEl) elapsedEl.textContent = `${sec} seconds`;
 
     const readyEl = document.getElementById("snapReadyState");
-    if (readyEl) readyEl.textContent = snap.dom_ready_state || "complete";
+    if (readyEl) {
+      const rs = (snap.dom_ready_state || "complete").toLowerCase();
+      readyEl.textContent = rs === "complete" ? "Loaded" : (rs === "interactive" ? "Interactive" : "Loading");
+    }
 
     const mutBadge = document.getElementById("snapshotMutationBadge");
     if (mutBadge) {
       if (snap.mutation_count > 0) {
-        mutBadge.textContent = "DOM Mutation";
+        mutBadge.textContent = "Content Updated";
         mutBadge.style.background = "var(--warning-bg)";
         mutBadge.style.color = "var(--warning-text)";
       } else {
-        mutBadge.textContent = "Stable DOM";
+        mutBadge.textContent = "Page Stable";
         mutBadge.style.background = "var(--bg-subtle)";
         mutBadge.style.color = "var(--text-muted)";
       }
@@ -1733,7 +1924,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       seekSnapshot(currentSnapIndex + 1);
-    }, 500); // 500ms intervals = 2 snapshots per second
+    }, 900); // Smooth replay across 15 snapshots
   }
 
   function pausePlayback() {

@@ -46,57 +46,45 @@ class AIService:
         condensed_payload = self._build_condensed_context(audit_data)
 
         prompt = f"""
-You are a Senior SEO Consultant and Web Quality Specialist.
+You are an experienced website editor and SEO specialist writing directly for a website owner.
 
-Analyze the following verified, extracted webpage audit data and generate a professional, objective SEO diagnosis.
+Review the verified webpage details below and write clear, practical, human-sounding advice.
 
-CRITICAL INSTRUCTIONS & GROUNDING RULES:
-1. Base all findings ONLY on the provided webpage data.
-2. DO NOT hallucinate, guess, or mention:
+WRITING STYLE & GROUNDING RULES:
+1. Write naturally in plain, direct English — avoid robotic jargon, buzzwords, or meta commentary about how the scan ran.
+2. Base every observation ONLY on the provided webpage data.
+3. DO NOT guess or claim:
    - Search rankings or SERP positions
-   - Organic website traffic numbers
+   - Traffic numbers or visitor counts
    - Backlinks or domain authority
    - Google indexing status
    - Core Web Vitals (LCP, FID, CLS, INP)
    - Keyword search volumes
-3. If an SEO metric or asset is missing in the data (e.g. no backlinks or analytics), explicitly state that it was not measured.
-4. Output MUST be valid JSON matching the exact schema specified below. Do not wrap in markdown quotes if possible, or use standard ```json.
+4. Output MUST be valid JSON matching the exact schema below.
 
 REQUIRED JSON SCHEMA:
 {{
-  "website_summary": "Concise 2-3 sentence summary of page purpose based on title, content and metadata",
-  "detailed_page_overview": "In-depth, 2-3 paragraph comprehensive analysis covering the website's value proposition, target market, user journey, topical depth, and content quality.",
-  "rendering_and_architecture_verdict": "Clear synthesis of runtime rendering (SSR vs CSR vs SSG) and search engine crawlability",
+  "website_summary": "Plain 2-3 sentence summary of what this page offers based on its title, description, and content",
+  "detailed_page_overview": "Clear, readable 2-paragraph overview explaining who the page is for, what content or tools it provides, and how well it communicates its topic to visitors.",
+  "rendering_and_architecture_verdict": "Short, easy-to-understand note on how the page loads and whether search engines can read its content.",
   "seo_strengths": ["Clear strength 1", "Clear strength 2", "..."],
-  "seo_weaknesses": ["Clear weakness 1", "Clear weakness 2", "..."],
+  "seo_weaknesses": ["Clear issue 1", "Clear issue 2", "..."],
   "prioritized_recommendations": [
     {{
       "priority": "High",
       "title": "Action title",
-      "description": "Specific action to take",
-      "expected_impact": "Why this matters for search engines or users"
-    }},
-    {{
-      "priority": "Medium",
-      "title": "Action title",
-      "description": "Specific action to take",
-      "expected_impact": "Expected benefit"
-    }},
-    {{
-      "priority": "Low",
-      "title": "Action title",
-      "description": "Specific action to take",
-      "expected_impact": "Expected benefit"
+      "description": "Specific, practical fix",
+      "expected_impact": "How this helps visitors and search engines"
     }}
   ],
-  "quick_fixes": ["Immediate win 1", "Immediate win 2", "Immediate win 3"],
-  "long_term_improvements": ["Strategic improvement 1", "Strategic improvement 2"],
-  "suggested_title_tag": "Optimized title (between 45-60 characters) relevant to page content",
-  "suggested_meta_description": "Compelling meta description (between 120-155 characters) relevant to page content",
-  "suggested_h1": "Clear, singular H1 heading for this page"
+  "quick_fixes": ["Quick improvement 1", "Quick improvement 2", "Quick improvement 3"],
+  "long_term_improvements": ["Helpful next step 1", "Helpful next step 2"],
+  "suggested_title_tag": "Suggested page title (45-60 characters)",
+  "suggested_meta_description": "Suggested page summary (120-155 characters)",
+  "suggested_h1": "Clear main heading for the page"
 }}
 
-AUDIT DATA:
+PAGE DATA:
 {json.dumps(condensed_payload, indent=2)}
 """
 
@@ -373,30 +361,30 @@ AUDIT DATA:
         strategy = runtime.get("rendering_strategy", "Server-Rendered")
         word_count = content.get("word_count", 0)
 
-        overview_p1 = f"{title or 'This website'} provides digital content at {summary.get('final_url', 'the analyzed address')}. The document contains approximately {word_count} words with an estimated reading time of {content.get('reading_time_min', 1)} minute(s)."
+        overview_p1 = f"{title or 'This page'} at {summary.get('final_url', 'this web address')} includes around {word_count} words of readable text (about {content.get('reading_time_min', 1)} minute(s) to read)."
         if desc:
-            overview_p1 += f" Its declared meta description conveys: \"{desc}\"."
+            overview_p1 += f" The page summary describes it as: \"{desc}\""
 
         explored_paths = [r.get("path") for r in arch.get("explored_routes", []) if r.get("path")]
         if explored_paths:
-            overview_p2 = f"The site architecture presents {arch.get('total_internal_links_discovered', len(explored_paths))} discovered internal pathways with primary navigation across {', '.join(explored_paths[:4])}, reflecting a structured multi-page layout."
+            overview_p2 = f"Visitors can navigate across {arch.get('total_internal_links_discovered', len(explored_paths))} internal links, including key sections such as {', '.join(explored_paths[:4])}."
         else:
-            overview_p2 = f"Content structure is focused on direct presentation with {content.get('internal_links_count', 0)} internal navigation links and {content.get('external_links_count', 0)} outbound references."
+            overview_p2 = f"The page includes {content.get('internal_links_count', 0)} internal link(s) to other parts of the site and {content.get('external_links_count', 0)} external link(s)."
 
         detailed_overview = f"{overview_p1}\n\n{overview_p2}"
-        rendering_verdict = f"Built with {framework} running under a {strategy} architecture ({runtime.get('crawlability_verdict', 'Crawlable')})."
+        rendering_verdict = f"Uses {framework} ({strategy}) — {runtime.get('crawlability_verdict', 'Search Ready')}."
 
         return {
-            "website_summary": f"Audit performed on {summary.get('final_url', 'target URL')}. The page returned status {summary.get('status_code', 200)} with an overall SEO health score of {summary.get('overall_score', 0)}/100.",
+            "website_summary": f"Review of {summary.get('final_url', 'this page')}: the page loaded cleanly (HTTP {summary.get('status_code', 200)}) and scored {summary.get('overall_score', 0)} out of 100.",
             "detailed_page_overview": detailed_overview,
             "rendering_and_architecture_verdict": rendering_verdict,
-            "seo_strengths": strengths or ["Foundational HTML structure is intact."],
-            "seo_weaknesses": weaknesses or ["No critical structural errors found."],
+            "seo_strengths": strengths or ["Core HTML page structure is in place."],
+            "seo_weaknesses": weaknesses or ["No major page issues were found."],
             "prioritized_recommendations": recommendations,
-            "quick_fixes": quick_fixes or ["Review image compression and cache policies."],
+            "quick_fixes": quick_fixes or ["Compress large images and check browser caching."],
             "long_term_improvements": [
-                "Implement JSON-LD Schema markup for rich snippet eligibility.",
-                "Build out topic clusters and internal linking between related pages."
+                "Keep page Schema.org details accurate so search engines understand ownership and content type.",
+                "Link related guides and resource pages together to help visitors explore the site."
             ],
             "suggested_title_tag": suggested_title,
             "suggested_meta_description": suggested_desc,

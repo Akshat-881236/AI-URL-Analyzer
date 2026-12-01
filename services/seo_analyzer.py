@@ -350,9 +350,9 @@ class SEOAnalyzer:
 
     def _extract_content_and_links(self) -> dict:
         """Extracts text content, computes readability, and analyzes internal/external links."""
-        # Remove script, style, noscript, svg, and head elements for clean text
+        # Remove script, style, noscript, svg, template, and head elements for clean text
         clean_soup = BeautifulSoup(self.html, "html.parser")
-        for tag in clean_soup(["script", "style", "noscript", "svg", "head"]):
+        for tag in clean_soup(["script", "style", "noscript", "svg", "template", "head"]):
             tag.decompose()
 
         body_text = clean_soup.get_text(" ", strip=True)
@@ -501,24 +501,36 @@ class SEOAnalyzer:
         root_inner_words = len(root_div.get_text(" ", strip=True).split()) if root_div else 0
 
         insights = []
+        if runtime_info := self.fetch_data.get("runtime_info"):
+            if runtime_info.get("runtime_rendered"):
+                if runtime_info.get("title_changed_at_runtime"):
+                    insights.append(
+                        f"Page title loaded dynamically in the browser (changed from '{runtime_info.get('static_title') or 'Initial Shell'}' to '{runtime_info.get('runtime_title')}')."
+                    )
+                if runtime_info.get("description_changed_at_runtime"):
+                    insights.append("Meta description was populated dynamically after initial page load.")
+                if runtime_info.get("schemas_added_at_runtime", 0) > 0:
+                    insights.append(
+                        f"Added {runtime_info.get('schemas_added_at_runtime')} dynamic structured data block(s) after page scripts finished running."
+                    )
+
         if hydration_detected:
-            strategy = "Hydrated SSR / SSG (Hybrid)"
-            verdict = "Optimal Search Crawlability"
-            insights.append(f"Server-Side Pre-rendered with dynamic {framework} hydration.")
-            insights.append("Search engine crawlers receive complete HTML without waiting for client-side JavaScript execution.")
+            strategy = "Pre-rendered with Dynamic Updates"
+            verdict = "Search Ready"
+            insights.append(f"Built with {framework}; initial page content is ready immediately and updates smoothly in the browser.")
         elif spa_container and root_inner_words < 30 and raw_words < 60:
-            strategy = "Client-Side Rendered (CSR / SPA)"
-            verdict = "High Indexing Risk (Empty Shell)"
-            insights.append("Initial HTML payload is a minimal JavaScript shell (< 60 words).")
-            insights.append("Crawlers that do not execute modern JavaScript (or hit render timeouts) will miss page content.")
+            strategy = "Loaded in Browser (JavaScript)"
+            verdict = "Needs Attention for Search Indexing"
+            insights.append("The initial page response contains very little readable text before JavaScript runs.")
+            insights.append("Search bots that do not wait for scripts to finish may miss part of the page.")
         elif spa_container and root_inner_words >= 30:
-            strategy = "Pre-rendered / Server-Rendered (SSR)"
-            verdict = "Good Crawlability"
-            insights.append(f"Pre-rendered content detected inside {spa_container} container ({root_inner_words} words).")
+            strategy = "Pre-rendered Page Content"
+            verdict = "Search Ready"
+            insights.append(f"Main content is already present in the initial response ({root_inner_words} words).")
         else:
-            strategy = "Traditional Server-Rendered / Static"
-            verdict = "Fully Crawlable"
-            insights.append("Standard HTML content structure rendered natively by the web server.")
+            strategy = "Direct Server HTML"
+            verdict = "Search Ready"
+            insights.append("Page content is delivered directly in the HTML so visitors and search crawlers can read it right away.")
 
         # 4. Script Execution & Non-Blocking Analysis
         scripts = self.soup.find_all("script")
@@ -531,9 +543,9 @@ class SEOAnalyzer:
             blocking_scripts = 0
 
         if blocking_scripts > 3:
-            insights.append(f"{blocking_scripts} external script(s) lack async/defer attributes, which may block the initial browser rendering thread.")
+            insights.append(f"{blocking_scripts} external script(s) load synchronously and may slow down initial page display.")
         elif len(external_scripts) > 0 and blocking_scripts == 0:
-            insights.append("All external JavaScript bundles use non-blocking loading (async/defer/module).")
+            insights.append("External scripts load asynchronously without delaying the initial view.")
 
         return {
             "framework": framework,
@@ -542,6 +554,8 @@ class SEOAnalyzer:
             "crawlability_verdict": verdict,
             "hydration_payload_detected": hydration_detected,
             "hydration_details": hydration_details,
+            "runtime_rendered": bool((self.fetch_data.get("runtime_info") or {}).get("runtime_rendered", False)),
+            "runtime_info": self.fetch_data.get("runtime_info"),
             "script_metrics": {
                 "total_scripts": total_scripts,
                 "external_scripts": len(external_scripts),

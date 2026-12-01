@@ -68,6 +68,9 @@ class StructuredDataReport:
     syntax_errors: List[str]
     sitemap_info: Dict[str, Any]
     score: int  # 0 to 100
+    owner_and_organization: List[Dict[str, Any]] = field(default_factory=list)
+    entity_summaries: List[Dict[str, Any]] = field(default_factory=list)
+    relationship_summaries: List[Dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -146,6 +149,9 @@ class StructuredDataEngine:
             score = 15  # Minimum baseline for having no schema
 
         schema_types = list(set([e.schema_type for e in self.validated_entities]))
+        owner_and_org = self._build_owner_and_org_summary()
+        entity_summaries = self._build_entity_summaries()
+        relationship_summaries = self._build_relationship_summaries()
 
         return StructuredDataReport(
             has_structured_data=has_sd,
@@ -158,6 +164,9 @@ class StructuredDataEngine:
             syntax_errors=self.syntax_errors,
             sitemap_info=sitemap_info,
             score=score,
+            owner_and_organization=owner_and_org,
+            entity_summaries=entity_summaries,
+            relationship_summaries=relationship_summaries,
         )
 
     def _extract_json_ld(self) -> None:
@@ -347,6 +356,303 @@ class StructuredDataEngine:
             "standard_locations": potential_sitemaps,
             "has_declared_sitemap": len(sitemap_links) > 0,
         }
+
+    @staticmethod
+    def _is_http_url(val: Any) -> bool:
+        return isinstance(val, str) and (val.startswith("http://") or val.startswith("https://"))
+
+    @classmethod
+    def _extract_links_from_dict(cls, obj: Any, prefix: str = "") -> List[Dict[str, str]]:
+        """Recursively extracts clean clickable hyperlink references from a JSON-LD object."""
+        links: List[Dict[str, str]] = []
+        seen: Set[str] = set()
+
+        def _add(label: str, url: str) -> None:
+            clean_url = url.strip()
+            if not cls._is_http_url(clean_url) or clean_url in seen:
+                return
+            seen.add(clean_url)
+            links.append({"label": label, "url": clean_url})
+
+        def _walk(node: Any, cur_label: str) -> None:
+            if isinstance(node, dict):
+                node_name = node.get("name") or node.get("headline")
+                for k, v in node.items():
+                    if k in ("url", "item", "mainEntityOfPage", "logo", "image", "contentUrl", "embedUrl"):
+                        if cls._is_http_url(v):
+                            lbl = str(node_name or k.replace("_", " ").title())
+                            _add(lbl[:60], v)
+                        elif isinstance(v, dict) and cls._is_http_url(v.get("url")):
+                            _add(str(node_name or k.title())[:60], v["url"])
+                    elif k == "sameAs":
+                        items = v if isinstance(v, list) else [v]
+                        for item in items:
+                            if cls._is_http_url(item):
+                                _add(f"{node_name or 'Profile'} Reference"[:60], item)
+                    elif k == "target":
+                        if cls._is_http_url(v):
+                            _add("Search Action URL", v)
+                        elif isinstance(v, dict) and cls._is_http_url(v.get("urlTemplate")):
+                            _add("Search Template", v["urlTemplate"])
+                    elif k == "@id" and cls._is_http_url(v) and "#" not in v:
+                        _add(str(node_name or "Reference ID")[:60], v)
+                    elif isinstance(v, (dict, list)):
+                        _walk(v, str(node_name or k))
+            elif isinstance(node, list):
+                for el in node[:30]:
+                    _walk(el, cur_label)
+
+        _walk(obj, prefix)
+        return links
+
+    @classmethod
+    def _format_human_value(cls, key: str, val: Any) -> str:
+        """Converts nested Schema.org values into clean, readable text without raw JSON dumps."""
+        if val is None:
+            return ""
+        if isinstance(val, (str, int, float, bool)):
+            return str(val).strip()
+        if isinstance(val, dict):
+            if val.get("name"):
+                return str(val["name"]).strip()
+            if val.get("headline"):
+                return str(val["headline"]).strip()
+            if val.get("@type") == "SearchAction":
+                return "Site search supported"
+            if val.get("@type") == "AggregateRating" or ("ratingValue" in val and "ratingCount" in val):
+                return f"{val.get('ratingValue', '')} / {val.get('bestRating', '5')} ({val.get('ratingCount', 0)} ratings)"
+            if val.get("@type") == "Offer" or "price" in val:
+                price = val.get("price", "")
+                curr = val.get("priceCurrency", "")
+                return f"{price} {curr}".strip() if str(price) != "0" else f"Free ({curr})" if curr else "Free"
+            if val.get("@type") == "ContactPoint":
+                return val.get("email") or val.get("telephone") or val.get("contactType") or "Contact available"
+            if val.get("url"):
+                return str(val["url"])
+            return str(val.get("@type", "Structured Item"))
+        if isinstance(val, list):
+            if not val:
+                return "None"
+            if all(isinstance(x, str) for x in val):
+                return ", ".join(val[:5]) + ("..." if len(val) > 5 else "")
+            names = [str(x.get("name") or x.get("headline") or x.get("@type") or "") for x in val[:4] if isinstance(x, dict)]
+            names = [n for n in names if n]
+            if len(val) > 4:
+                return f"{len(val)} items ({', '.join(names[:3])}, ...)"
+            return f"{len(val)} items ({', '.join(names)})" if names else f"{len(val)} items"
+        return str(val)
+
+    def _build_owner_and_org_summary(self) -> List[Dict[str, Any]]:
+        """Extracts and deduplicates all Owner, Author, Creator, Publisher, and Organization details with links."""
+        entries: List[Dict[str, Any]] = []
+        seen_keys: Set[Tuple[str, str]] = set()
+
+        def _collect_person_or_org(obj: Dict[str, Any], role_label: str) -> None:
+            if not isinstance(obj, dict):
+                return
+            name = str(obj.get("name") or obj.get("legalName") or "").strip()
+            if not name:
+                return
+            raw_type = obj.get("@type", "")
+            if isinstance(raw_type, list):
+                raw_type = raw_type[0] if raw_type else ""
+            stype = str(raw_type).replace("https://schema.org/", "").replace("http://schema.org/", "") or role_label
+
+            key = (name.lower(), stype.lower())
+            if key in seen_keys:
+                return
+            seen_keys.add(key)
+
+            primary_url = ""
+            for candidate in (obj.get("url"), obj.get("@id")):
+                if self._is_http_url(candidate):
+                    primary_url = str(candidate).split("#")[0] if "#" in str(candidate) and not str(obj.get("url")) else str(candidate)
+                    if self._is_http_url(obj.get("url")):
+                        primary_url = str(obj.get("url"))
+                    break
+
+            logo_url = ""
+            logo = obj.get("logo") or obj.get("image")
+            if self._is_http_url(logo):
+                logo_url = str(logo)
+            elif isinstance(logo, dict) and self._is_http_url(logo.get("url")):
+                logo_url = str(logo.get("url"))
+
+            email = str(obj.get("email") or "").strip()
+            if not email and isinstance(obj.get("contactPoint"), dict):
+                email = str(obj["contactPoint"].get("email") or "").strip()
+
+            rating_summary = ""
+            if isinstance(obj.get("aggregateRating"), dict):
+                ar = obj["aggregateRating"]
+                rating_summary = f"{ar.get('ratingValue', '')} / {ar.get('bestRating', '5')} ({ar.get('ratingCount', 0)} ratings)"
+
+            links = self._extract_links_from_dict(obj, name)
+            if email:
+                links.append({"label": f"Email ({email})", "url": f"mailto:{email}"})
+
+            entries.append({
+                "role": role_label,
+                "schema_type": stype,
+                "name": name,
+                "description": str(obj.get("description") or "").strip()[:220],
+                "job_title": str(obj.get("jobTitle") or (obj.get("contactPoint", {}).get("contactType") if isinstance(obj.get("contactPoint"), dict) else "") or "").strip(),
+                "email": email,
+                "primary_url": primary_url,
+                "logo_url": logo_url,
+                "rating_summary": rating_summary,
+                "links": links[:10],
+            })
+
+        def _scan(node: Any) -> None:
+            if isinstance(node, dict):
+                raw_type = node.get("@type", "")
+                types = raw_type if isinstance(raw_type, list) else [raw_type]
+                clean_types = [str(t).replace("https://schema.org/", "").replace("http://schema.org/", "") for t in types if t]
+
+                if any(t in ("Organization", "EducationalOrganization", "Corporation", "LocalBusiness", "CollegeOrUniversity") for t in clean_types):
+                    _collect_person_or_org(node, "Organization")
+                elif "Person" in clean_types:
+                    role = str(node.get("jobTitle") or "Contributor / Person")
+                    _collect_person_or_org(node, role)
+
+                for rel_key, rel_label in (
+                    ("publisher", "Publisher"),
+                    ("author", "Author"),
+                    ("creator", "Creator / Owner"),
+                    ("owner", "Owner"),
+                    ("provider", "Provider"),
+                    ("worksFor", "Affiliated Organization"),
+                    ("maintainer", "Maintainer"),
+                ):
+                    sub = node.get(rel_key)
+                    if isinstance(sub, dict):
+                        _collect_person_or_org(sub, rel_label)
+                    elif isinstance(sub, list):
+                        for item in sub:
+                            if isinstance(item, dict):
+                                _collect_person_or_org(item, rel_label)
+
+                for v in node.values():
+                    if isinstance(v, (dict, list)):
+                        _scan(v)
+            elif isinstance(node, list):
+                for item in node:
+                    _scan(item)
+
+        for block in self.raw_json_ld_blocks:
+            _scan(block)
+
+        return entries
+
+    def _build_entity_summaries(self) -> List[Dict[str, Any]]:
+        """Builds clean, deduplicated human-readable summaries with clickable hyperlinks for all JSON-LD entities."""
+        summaries: List[Dict[str, Any]] = []
+        seen_signatures: Set[Tuple[str, str, str]] = set()
+
+        for ent in self.validated_entities:
+            raw = ent.raw_data or {}
+            name = str(raw.get("name") or raw.get("headline") or ent.schema_type).strip()
+            desc = str(raw.get("description") or "").strip()
+            primary_url = ""
+            if self._is_http_url(raw.get("url")):
+                primary_url = str(raw.get("url"))
+            elif self._is_http_url(raw.get("@id")) and "#" not in str(raw.get("@id")):
+                primary_url = str(raw.get("@id"))
+
+            sig = (ent.schema_type.lower(), name.lower(), desc[:80].lower())
+            if sig in seen_signatures:
+                continue
+            seen_signatures.add(sig)
+
+            facts: List[Dict[str, str]] = []
+            preferred_keys = [
+                "description", "url", "inLanguage", "datePublished", "dateModified",
+                "author", "publisher", "creator", "offers", "aggregateRating",
+                "potentialAction", "itemListElement", "jobTitle", "worksFor"
+            ]
+            label_map = {
+                "description": "Summary",
+                "url": "Page Link",
+                "inLanguage": "Language",
+                "datePublished": "Published",
+                "dateModified": "Updated",
+                "author": "Author",
+                "publisher": "Publisher",
+                "creator": "Creator",
+                "offers": "Access / Price",
+                "aggregateRating": "User Rating",
+                "potentialAction": "Search Action",
+                "itemListElement": "Items Included",
+                "jobTitle": "Role",
+                "worksFor": "Organization",
+            }
+            for k in preferred_keys:
+                if k in raw and raw[k] not in (None, "", []):
+                    formatted = self._format_human_value(k, raw[k])
+                    if formatted:
+                        facts.append({
+                            "label": label_map.get(k, k.replace("_", " ").title()),
+                            "value": formatted[:200],
+                        })
+                if len(facts) >= 5:
+                    break
+
+            links = self._extract_links_from_dict(raw, name)
+
+            summaries.append({
+                "schema_type": ent.schema_type,
+                "name": name,
+                "description": desc[:220],
+                "is_valid": ent.is_valid,
+                "primary_url": primary_url,
+                "facts": facts,
+                "links": links[:12],
+            })
+
+        return summaries
+
+    def _build_relationship_summaries(self) -> List[Dict[str, Any]]:
+        """Builds clean human-readable relationship summaries with URLs instead of node IDs."""
+        node_lookup = {n.id: n for n in self.nodes}
+        rel_labels = {
+            "has_author": "Authored by",
+            "has_publisher": "Published by",
+        }
+        summaries: List[Dict[str, Any]] = []
+        seen: Set[Tuple[str, str]] = set()
+
+        for edge in self.edges:
+            src = node_lookup.get(edge.source)
+            tgt = node_lookup.get(edge.target)
+            if not src or not tgt:
+                continue
+
+            rel_text = rel_labels.get(edge.relationship)
+            if not rel_text and edge.relationship.startswith("declares_"):
+                rel_text = "Includes schema"
+            elif not rel_text:
+                rel_text = edge.relationship.replace("_", " ").title()
+
+            tgt_url = ""
+            if isinstance(tgt.properties, dict) and self._is_http_url(tgt.properties.get("url")):
+                tgt_url = str(tgt.properties.get("url"))
+
+            src_name = "Current Page" if src.id == "node_webpage_root" else src.label
+            tgt_name = tgt.label
+            key = (rel_text, tgt_name)
+            if key in seen:
+                continue
+            seen.add(key)
+
+            summaries.append({
+                "source_label": src_name,
+                "relationship_label": rel_text,
+                "target_label": tgt_name,
+                "target_url": tgt_url,
+            })
+
+        return summaries
 
     @property
     def parsed_url(self) -> urllib.parse.ParseResult:

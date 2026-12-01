@@ -105,3 +105,21 @@ def test_snapshot_comparison():
     assert comparison["total_mutations_observed"] == 1
     assert comparison["title_mutated_dynamically"] is True
     assert comparison["elements_delta"] == 15
+
+
+def test_15_snapshots_at_4s_interval_and_virtual_screenshot():
+    from services.live_snapshot_engine import LiveSnapshotEngine
+    engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
+    assert engine.expected_snapshots == 15
+
+    snaps = engine._run_hydration_simulation("https://example.com", SAMPLE_HTML)
+    assert len(snaps) == 15
+    assert snaps[0].elapsed_seconds == 0.0
+    assert snaps[1].elapsed_seconds == 4.0
+    assert snaps[-1].elapsed_seconds == 56.0
+    # Virtual screenshot rendered in backend via Pillow
+    assert snaps[-1].screenshot_b64.startswith("data:image/jpeg;base64,")
+    # Compact payload omits recursive root_node
+    as_json = snaps[-1].to_dict()
+    assert "root_node" not in as_json
+    assert "screenshot_b64" in as_json

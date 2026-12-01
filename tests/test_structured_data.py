@@ -73,6 +73,14 @@ def test_structured_data_validation():
     assert len(report.graph_nodes) >= 3
     assert len(report.graph_edges) >= 2
 
+    # Owner & Organization + Hyperlinks summary checks
+    assert len(report.owner_and_organization) >= 1
+    assert any(o["name"] == "Jane Developer" and o["primary_url"] == "https://example.com/jane" for o in report.owner_and_organization)
+    assert any(o["name"] == "Acme Corp" for o in report.owner_and_organization)
+    assert len(report.entity_summaries) >= 2
+    assert any(len(s.get("links", [])) > 0 for s in report.entity_summaries)
+    assert len(report.relationship_summaries) >= 2
+
 
 def test_structured_data_syntax_error():
     broken_html = '<script type="application/ld+json">{ invalid json, }</script>'

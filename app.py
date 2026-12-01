@@ -17,6 +17,7 @@ from services.environment_detector import EnvironmentDetector
 from services.form_bot_service import FormBotService
 from services.live_snapshot_engine import LiveSnapshotEngine
 from services.report_service import ReportService
+from services.runtime_renderer import RuntimeRenderer
 from services.seo_analyzer import SEOAnalyzer
 from services.session_token_service import EmbeddedIframeError, SessionTokenService
 from services.source_code_engine import SourceCodeEngine
@@ -29,6 +30,7 @@ from services.url_fetcher import (
     SafeURLFetcher,
     SSRFError,
     URLValidationError,
+    validate_url,
 )
 
 # Setup logging
@@ -345,7 +347,25 @@ def create_app(config_class=None):
             # 1. Fetch root webpage securely
             fetch_result = url_fetcher.fetch(target_url)
             final_url = fetch_result["final_url"]
-            html_content = fetch_result.get("html_content", "")
+            static_html = fetch_result.get("html_content", "")
+            html_content = static_html
+
+            # 1b. Capture runtime-rendered DOM/metadata (Firestore, SPA hydration, dynamic schemas)
+            if not app.config.get("TESTING", False):
+                runtime_res = RuntimeRenderer.render(final_url, static_html=static_html)
+                if runtime_res.get("runtime_rendered") and runtime_res.get("rendered_html"):
+                    html_content = runtime_res["rendered_html"]
+                    fetch_result["html_content"] = html_content
+                fetch_result["static_html_content"] = static_html
+                fetch_result["runtime_info"] = {
+                    "runtime_rendered": runtime_res.get("runtime_rendered", False),
+                    "static_title": runtime_res.get("static_title", ""),
+                    "runtime_title": runtime_res.get("runtime_title", ""),
+                    "title_changed_at_runtime": runtime_res.get("title_changed_at_runtime", False),
+                    "description_changed_at_runtime": runtime_res.get("description_changed_at_runtime", False),
+                    "schemas_added_at_runtime": runtime_res.get("schemas_added_at_runtime", 0),
+                    "render_note": runtime_res.get("render_note", ""),
+                }
 
             # 2. Extract technical & on-page SEO metrics
             analyzer = SEOAnalyzer(fetch_result)
@@ -387,8 +407,9 @@ def create_app(config_class=None):
             ai_recommendations = ai_service.generate_recommendations(audit_result)
             audit_result["ai_recommendations"] = ai_recommendations
 
-            # 9. Attach Client & Server Environment Telemetry
-            audit_result["environment"] = EnvironmentDetector.detect(request).to_dict()
+            # 9. Attach Viewing Environment Info (Client-facing only in UI; keep safe metadata)
+            env_profile = EnvironmentDetector.detect(request).to_dict()
+            audit_result["environment"] = env_profile
 
             # 10. Generate routing slug & session info
             action_id = data.get("action_id") or f"act_{secrets.token_hex(6)}"
@@ -456,8 +477,8 @@ def create_app(config_class=None):
     @limiter.limit("10 per minute")
     def live_snapshots():
         """
-        Module 2: 45-Second Live URL Testing & Temporal Snapshot Scrubber.
-        Captures 90 samples at 500ms intervals with SHA-256 Merkle DOM Hash Trees.
+        Live Page Load Preview: 15 snapshots captured at 4-second intervals
+        with backend virtual viewport screenshots.
         """
         try:
             data = request.get_json(silent=True) or {}
@@ -465,20 +486,18 @@ def create_app(config_class=None):
             if not target_url:
                 return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
 
-            validated_url = url_fetcher.validate_url(target_url)
+            validated_url = validate_url(target_url)
 
-            # Initial static HTML for baseline/fallback
             initial_html = ""
             try:
                 fetch_res = url_fetcher.fetch(validated_url)
                 initial_html = fetch_res.get("html_content", "")
             except Exception as e:
-                logger.warning(f"Initial fetch notice for live audit: {e}")
+                logger.warning(f"Initial fetch notice for live preview: {e}")
 
-            engine = LiveSnapshotEngine(observation_seconds=45, interval_seconds=0.5)
+            engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
             session_result = engine.run_temporal_audit(validated_url, initial_html=initial_html)
 
-            # Persist snapshots in SQLite
             session_id = data.get("session_id") or str(uuid.uuid4())
             db_service.save_snapshots_batch(session_id, session_result.get("snapshots", []))
             session_result["session_id"] = session_id
@@ -491,12 +510,52 @@ def create_app(config_class=None):
             return jsonify({"error": str(err), "error_type": "SSRFError"}), 403
         except Exception as err:
             logger.error(f"Live snapshot error: {err}", exc_info=True)
-            return jsonify({"error": f"Live audit failed: {str(err)}", "error_type": "LiveAuditError"}), 500
+            return jsonify({"error": "Unable to capture live page snapshots right now.", "error_type": "LiveAuditError"}), 500
+
+    @app.route("/api/live-audit/start", methods=["POST"])
+    @limiter.limit("10 per minute")
+    def start_live_audit():
+        """Starts a progressive 15-snapshot virtual browser session for real-time screenshot streaming."""
+        try:
+            data = request.get_json(silent=True) or {}
+            target_url = data.get("url", "").strip()
+            if not target_url:
+                return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
+
+            validated_url = validate_url(target_url)
+
+            initial_html = ""
+            try:
+                fetch_res = url_fetcher.fetch(validated_url)
+                initial_html = fetch_res.get("html_content", "")
+            except Exception as e:
+                logger.warning(f"Initial fetch notice for progressive preview: {e}")
+
+            engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
+            session_info = engine.start_progressive_session(validated_url, initial_html=initial_html)
+            return jsonify(session_info), 200
+
+        except URLValidationError as err:
+            return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
+        except SSRFError as err:
+            return jsonify({"error": str(err), "error_type": "SSRFError"}), 403
+        except Exception as err:
+            logger.error(f"Live audit start error: {err}", exc_info=True)
+            return jsonify({"error": "Unable to start live preview session.", "error_type": "LiveAuditError"}), 500
+
+    @app.route("/api/live-audit/status/<session_id>", methods=["GET"])
+    def live_audit_status(session_id):
+        """Returns latest captured snapshots and screenshots for an active live preview session."""
+        sess = LiveSnapshotEngine.get_progressive_session(session_id)
+        if not sess:
+            return jsonify({"error": "Live preview session not found or expired."}), 404
+        return jsonify(sess), 200
 
     @app.route("/api/export/source-zip", methods=["POST"])
     def export_source_zip():
         """
-        Module 3: Packages discovered public HTML markup, manifest, and static code findings into a ZIP archive.
+        Packages discovered public HTML markup (including runtime rendered markup)
+        and code review findings into a ZIP archive.
         """
         try:
             data = request.get_json(silent=True) or {}
@@ -509,6 +568,10 @@ def create_app(config_class=None):
             if not html_content:
                 fetch_res = url_fetcher.fetch(target_url)
                 html_content = fetch_res.get("html_content", "")
+                if not app.config.get("TESTING", False):
+                    rt_res = RuntimeRenderer.render(fetch_res["final_url"], static_html=html_content)
+                    if rt_res.get("runtime_rendered") and rt_res.get("rendered_html"):
+                        html_content = rt_res["rendered_html"]
 
             engine = SourceCodeEngine(target_url, html_content)
             engine.analyze()

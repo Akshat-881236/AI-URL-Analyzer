@@ -161,21 +161,21 @@
               </button>
             </div>
 
-            <!-- Audit Engine Mode Selection -->
+            <!-- Audit Scan Mode Selection -->
             <div class="audit-mode-selector">
-              <span class="mode-label">Engine Mode:</span>
+              <span class="mode-label">Scan Depth:</span>
               <div class="mode-options" id="crawlModeGroup">
                 <label class="mode-option active" id="modeStandardLabel">
                   <input type="radio" name="crawlMode" value="standard" checked>
                   <span class="mode-icon">⚡</span>
-                  <span class="mode-title">Standard Audit</span>
-                  <span class="mode-time">~3–5s</span>
+                  <span class="mode-title">Quick Check</span>
+                  <span class="mode-time">~3–8s</span>
                 </label>
                 <label class="mode-option" id="modeDeepLabel">
                   <input type="radio" name="crawlMode" value="deep">
-                  <span class="mode-icon">🤖</span>
-                  <span class="mode-title">Deep Agentic Crawl</span>
-                  <span class="mode-time">~30–45s</span>
+                  <span class="mode-icon">🔍</span>
+                  <span class="mode-title">Full Site Review</span>
+                  <span class="mode-time">~20–35s</span>
                 </label>
               </div>
             </div>
@@ -196,24 +196,47 @@
           <div class="trust-features">
             <div class="feature-item">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
-              <span>Comprehensive 0–100 Score</span>
+              <span>Clear 0–100 Score.</span>
             </div>
             <div class="feature-item">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-              <span>Technical &amp; On-Page Checks</span>
+              <span>Page &amp; Speed Checks.</span>
             </div>
             <div class="feature-item">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-              <span>Actionable Recommendations</span>
+              <span>Simple Fix Tips.</span>
             </div>
             <div class="feature-item">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-              <span>Exportable Reports</span>
+              <span>Save &amp; Print Reports.</span>
             </div>
           </div>
         </div>
+
+        <!-- Plain-English Guide for Visitors & Search Crawlers -->
+        <div class="plain-guide-strip" style="margin-top: 1.5rem; text-align: center; color: #475569; font-size: 0.92rem; line-height: 1.65;">
+          <h2 style="font-size: 1.1rem; font-weight: 700; color: #1e293b; margin-bottom: 0.5rem;">How This Website Check Works</h2>
+          <p style="margin: 0 auto 0.75rem; max-width: 720px;">
+            Check any web page in one quick step. Paste a web link in the box above and click Audit Website.
+            We load the live page just like a real web browser. Then we read the title, tags, headings, and links.
+            You get clear steps to fix gaps and help more people find your site.
+            Spot missing alt text, slow scripts, and weak tags right away.
+            See how your site looks on phones and computers.
+            Check page links, owner info, and contact forms in one place.
+            Save past scans in your own browser and print clean reports anytime.
+            Everything stays fast, clear, and easy to read for site owners and teams.
+          </p>
+          <p style="margin: 0 auto; max-width: 720px;">
+            Good pages are simple to read and fast to load. Search tools look at your page title and short summary first.
+            They also follow your headings from top to bottom. Clear H1 and H2 tags help both readers and search bots scan your content.
+            Safe links, clean HTML tags, and mobile layout rules all help your score grow.
+            Use the quick check for a fast look at one page. Choose the full site review when you want to check main links across your site.
+            You can also watch the live page load preview to see how dynamic text and page cards appear step by step.
+          </p>
+        </div>
       </section>
 
+      <template id="loaderAndErrorTemplate">
       <!-- Analysis Progress Loader -->
       <section class="loader-section container hidden" id="analysisLoader">
         <div class="loader-card">
@@ -260,7 +283,7 @@
             <div class="progress-bar-fill" id="progressBarFill" style="width: 25%;"></div>
           </div>
 
-          <!-- Agentic Bot Live Terminal (Active in Deep Crawl Mode) -->
+          <!-- Live Scan Progress Terminal (Active in Full Site Review) -->
           <div class="agentic-terminal-box hidden" id="agenticTerminalBox">
             <div class="terminal-header">
               <div class="terminal-dots">
@@ -268,7 +291,7 @@
                 <span class="t-dot yellow"></span>
                 <span class="t-dot green"></span>
               </div>
-              <span class="terminal-title">AGENTIC ENGINE TERMINAL &bull; LIVE MULTI-PAGE SCAN</span>
+              <span class="terminal-title">SITE SCAN PROGRESS &bull; LIVE REVIEW</span>
             </div>
             <div class="terminal-body" id="agenticTerminalBody">
               <!-- Live step logs inserted by JS -->
@@ -297,8 +320,10 @@
           <button type="button" class="btn btn-secondary btn-sm" id="btnDismissError">Try Again</button>
         </div>
       </section>
+      </template>
 
-      <!-- Dashboard Results (Populated via JS) -->
+      <!-- Dashboard Results Template (Mounted into DOM cleanly at runtime) -->
+      <template id="resultsDashboardTemplate">
       <section class="results-dashboard container hidden" id="resultsDashboard">
         <!-- Dashboard Top Action Bar -->
         <div class="dashboard-bar">
@@ -347,7 +372,7 @@
           <div class="score-meta-column">
             <h2 class="score-card-title">Overall SEO Health Score</h2>
             <p class="score-card-desc">
-              Weighted evaluation across metadata, document structure, technical security, mobile configuration, and content depth.
+              A combined score reflecting your page titles, headings, technical setup, security, and content readability.
             </p>
 
             <div class="quick-status-grid">
@@ -392,7 +417,7 @@
           <!-- Rendered dynamically -->
         </div>
 
-        <!-- Module 2: Live Browser Audit & 45-Second Temporal DOM Snapshots -->
+        <!-- Live Page Load Preview (15 Snapshots every 4 Seconds) -->
         <div class="card live-audit-card" id="liveAuditCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -400,19 +425,39 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg>
               </span>
               <div>
-                <h3 class="card-title">Live URL Audit &amp; 45-Second Temporal Snapshots</h3>
-                <span class="card-subtitle">90 timestamped samples (2/sec), SHA-256 Merkle DOM Hash Trees, and dynamic runtime mutation tracking</span>
+                <h3 class="card-title">Live Page Load Preview</h3>
+                <span class="card-subtitle">15 visual snapshots captured every 4 seconds from initial page load</span>
               </div>
             </div>
             <div class="live-action-buttons">
               <button type="button" class="btn btn-primary btn-sm" id="btnTriggerLiveAudit">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                <span>Run 45s Live Audit</span>
+                <span>Start Live Preview</span>
               </button>
             </div>
           </div>
 
           <div class="card-body">
+            <!-- Virtual Browser Viewport -->
+            <div class="virtual-viewport-wrap" id="virtualViewportWrap">
+              <div class="virtual-browser-bar">
+                <div class="vb-dots">
+                  <span class="vb-dot red"></span>
+                  <span class="vb-dot yellow"></span>
+                  <span class="vb-dot green"></span>
+                </div>
+                <div class="vb-address" id="livePreviewAddress">https://example.com</div>
+                <span class="vb-status-pill" id="livePreviewStatusBadge">Idle</span>
+              </div>
+              <div class="virtual-screenshot-stage" id="virtualScreenshotStage">
+                <img id="snapScreenshotImg" class="virtual-screenshot-img hidden" alt="Live webpage capture preview">
+                <div class="virtual-screenshot-placeholder" id="snapScreenshotPlaceholder">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+                  <p>Click <strong>Start Live Preview</strong> to capture 15 screenshots at 4-second intervals as the page loads.</p>
+                </div>
+              </div>
+            </div>
+
             <!-- Scrubber & Playback Controls -->
             <div class="scrubber-panel">
               <div class="scrubber-top-row">
@@ -420,58 +465,58 @@
                   <button type="button" class="ctrl-btn" id="btnPlayPauseScrubber" title="Play/Pause">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" id="playPauseIcon"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                   </button>
-                  <button type="button" class="ctrl-btn" id="btnStepBack" title="Previous 500ms">
+                  <button type="button" class="ctrl-btn" id="btnStepBack" title="Previous Snapshot (-4s)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
                   </button>
-                  <button type="button" class="ctrl-btn" id="btnStepForward" title="Next 500ms">
+                  <button type="button" class="ctrl-btn" id="btnStepForward" title="Next Snapshot (+4s)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
                   </button>
                 </div>
                 <div class="scrubber-timestamp-badge" id="snapshotTimestampIndicator">
-                  0.0s / 45.0s &bull; Snapshot 1 of 90
+                  0.0s / 56.0s &bull; Snapshot 1 of 15
                 </div>
-                <span class="badge-subtle" id="snapshotMutationBadge">No Mutation</span>
+                <span class="badge-subtle" id="snapshotMutationBadge">Ready</span>
               </div>
 
-              <!-- Interactive 0-89 Range Scrubber -->
+              <!-- Interactive 0-14 Range Scrubber -->
               <div class="scrubber-slider-wrap">
-                <input type="range" class="timeline-range" id="liveSnapshotScrubber" min="0" max="89" value="0" step="1">
+                <input type="range" class="timeline-range" id="liveSnapshotScrubber" min="0" max="14" value="0" step="1">
               </div>
 
-              <!-- Visual Mutation Markers Strip -->
+              <!-- Visual Progress Markers Strip -->
               <div class="timeline-ticks" id="snapshotTimelineTicks">
                 <!-- Populated via JS -->
               </div>
             </div>
 
-            <!-- Current Snapshot Metrics Display -->
+            <!-- Current Snapshot Summary Display (No internal hashes/system info) -->
             <div class="snapshot-metrics-grid">
               <div class="snapshot-metric-box">
-                <span class="sm-label">Document Title at Timestamp</span>
-                <span class="sm-val font-bold" id="snapPageTitle">Analyzing...</span>
+                <span class="sm-label">Page Title</span>
+                <span class="sm-val font-bold" id="snapPageTitle">Waiting to capture...</span>
               </div>
               <div class="snapshot-metric-box">
-                <span class="sm-label">DOM Element Count</span>
+                <span class="sm-label">Visible Page Elements</span>
                 <span class="sm-val" id="snapElementCount">0 elements</span>
               </div>
               <div class="snapshot-metric-box">
-                <span class="sm-label">Merkle DOM Root Hash (SHA-256)</span>
-                <span class="sm-val font-mono" id="snapMerkleHash">----------------</span>
+                <span class="sm-label">Capture Time</span>
+                <span class="sm-val" id="snapElapsedTime">0.0 seconds</span>
               </div>
               <div class="snapshot-metric-box">
-                <span class="sm-label">Readiness State</span>
-                <span class="sm-val" id="snapReadyState">complete</span>
+                <span class="sm-label">Load Status</span>
+                <span class="sm-val" id="snapReadyState">Idle</span>
               </div>
             </div>
 
             <div class="live-status-footer" id="liveAuditStatusNotice">
               <span class="dot-indicator green"></span>
-              <span id="liveAuditStatusText">Live audit data synchronized. Scrub timeline to view DOM mutations and title updates.</span>
+              <span id="liveAuditStatusText">Click "Start Live Preview" to watch how this page loads across 15 snapshots (4-second intervals).</span>
             </div>
           </div>
         </div>
 
-        <!-- Module 3: Source Code Extraction & Static Code Intelligence -->
+        <!-- Page Code & Resource Check -->
         <div class="card source-code-card" id="sourceCodeCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -479,8 +524,8 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
               </span>
               <div>
-                <h3 class="card-title">Static Source Code &amp; Asset Intelligence</h3>
-                <span class="card-subtitle">Multi-language static analysis (HTML, JS, CSS, PHP, Python, Java) &amp; secret leak detection</span>
+                <h3 class="card-title">Page Code &amp; Resource Check</h3>
+                <span class="card-subtitle">Reviews HTML markup, stylesheets, scripts, and linked page files</span>
               </div>
             </div>
             <button type="button" class="btn btn-outline btn-sm" id="btnDownloadSourceZip">
@@ -492,26 +537,26 @@
           <div class="card-body">
             <div class="source-code-stats-bar">
               <div class="code-stat-pill">
-                <span class="cs-label">Code Quality Score</span>
+                <span class="cs-label">Markup Health</span>
                 <span class="cs-val font-bold" id="codeQualityScore">-- / 100</span>
               </div>
               <div class="code-stat-pill">
-                <span class="cs-label">Total Issues</span>
+                <span class="cs-label">Findings</span>
                 <span class="cs-val" id="codeIssuesTotal">0 issues</span>
               </div>
               <div class="code-stat-pill">
-                <span class="cs-label">Security Red Flags</span>
+                <span class="cs-label">Security Notices</span>
                 <span class="cs-val text-danger font-bold" id="codeSecFlags">0</span>
               </div>
               <div class="code-stat-pill">
-                <span class="cs-label">External Assets Discovered</span>
+                <span class="cs-label">Linked Resources</span>
                 <span class="cs-val" id="codeAssetsTotal">0</span>
               </div>
             </div>
 
             <!-- Issues List -->
             <div class="code-issues-section">
-              <h5 class="box-subheading">Static Code Quality &amp; Security Findings</h5>
+              <h5 class="box-subheading">Code &amp; Resource Observations</h5>
               <div class="code-issues-list" id="codeIssuesList">
                 <!-- Rendered dynamically -->
               </div>
@@ -519,7 +564,7 @@
           </div>
         </div>
 
-        <!-- Module 4: Structured Data & JSON-LD Intelligence -->
+        <!-- Structured Data & Owner Information -->
         <div class="card structured-data-card" id="structuredDataCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -527,29 +572,37 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
               </span>
               <div>
-                <h3 class="card-title">Structured Data &amp; Schema.org Graph Intelligence</h3>
-                <span class="card-subtitle">Entity validation for Person, Organization, WebSite, BreadcrumbList, and navigational graphs</span>
+                <h3 class="card-title">Structured Data &amp; Owner Information</h3>
+                <span class="card-subtitle">Summary of Schema.org details, site owners, organizations, and reference links</span>
               </div>
             </div>
-            <span class="badge-subtle" id="structuredScoreBadge">Schema Health: 0/100</span>
+            <span class="badge-subtle" id="structuredScoreBadge">Markup Score: 0/100</span>
           </div>
 
           <div class="card-body">
+            <!-- Owner & Organization Highlights -->
+            <div class="owner-org-section" id="ownerOrgSection">
+              <h5 class="box-subheading">Owner, Author &amp; Organization Info</h5>
+              <div class="owner-org-grid" id="ownerOrgGrid">
+                <!-- Rendered dynamically via JS -->
+              </div>
+            </div>
+
             <div class="structured-entities-grid" id="structuredEntitiesGrid">
               <!-- Rendered dynamically via JS -->
             </div>
 
-            <!-- Schema Relationship Graph -->
+            <!-- Connected Entities & Hyperlinks -->
             <div class="schema-graph-box">
-              <h5 class="box-subheading">Entity Relationship Graph</h5>
+              <h5 class="box-subheading">Connected Entities &amp; References</h5>
               <div class="schema-graph-list" id="schemaGraphList">
-                <!-- Nodes & Edges -->
+                <!-- Human-readable relationships with links -->
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Module 5: Agentic Browser Interaction Bot -->
+        <!-- Forms & Input Review -->
         <div class="card form-bot-card" id="formBotCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -557,26 +610,26 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
               </span>
               <div>
-                <h3 class="card-title">Agentic Browser Interaction Bot &amp; Synthetic Form Testing</h3>
-                <span class="card-subtitle">Form discovery, input mapping, and safe synthetic mock testing with RFC 2606 safe domains</span>
+                <h3 class="card-title">Forms &amp; Input Review</h3>
+                <span class="card-subtitle">Lists interactive forms and input fields found on the page along with basic safety checks</span>
               </div>
             </div>
             <div class="mode-pills">
-              <span class="mode-pill active" id="botModeBadge">Mode A (Passive)</span>
+              <span class="mode-pill active" id="botModeBadge">Read-Only Check</span>
             </div>
           </div>
 
           <div class="card-body">
             <div class="form-bot-overview">
               <div class="forms-discovered-box">
-                <h5 class="box-subheading">Discovered Forms &amp; Input Controls (<span id="formsCountBadge">0</span>)</h5>
+                <h5 class="box-subheading">Page Forms Found (<span id="formsCountBadge">0</span>)</h5>
                 <div class="forms-list" id="discoveredFormsList">
                   <!-- Populated via JS -->
                 </div>
               </div>
 
               <div class="bot-interaction-box">
-                <h5 class="box-subheading">Agent Synthetic Interaction Log (RFC 2606 Compliant)</h5>
+                <h5 class="box-subheading">Form Safety Notes</h5>
                 <div class="interaction-log-list" id="botInteractionLogList">
                   <!-- Populated via JS -->
                 </div>
@@ -622,7 +675,7 @@
           </div>
         </div>
 
-        <!-- AI Recommendations & Action Plan -->
+        <!-- SEO Recommendations & Action Plan -->
         <div class="card ai-card">
           <div class="card-header">
             <div class="card-title-group">
@@ -630,35 +683,35 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
               </span>
               <div>
-                <h3 class="card-title">SEO Action Plan &amp; Insights</h3>
-                <span class="card-subtitle">Prioritized recommendations to improve search visibility and user engagement</span>
+                <h3 class="card-title">Recommendations &amp; Improvement Plan</h3>
+                <span class="card-subtitle">Practical suggestions to improve page clarity and search visibility</span>
               </div>
             </div>
-            <div class="ai-source-badge" id="aiSourceBadge">Optimization Plan</div>
+            <div class="ai-source-badge" id="aiSourceBadge">Action Plan</div>
           </div>
 
           <div class="card-body">
             <!-- Executive Summary -->
             <div class="ai-summary-box">
-              <h4 class="box-heading">Executive Summary</h4>
-              <p class="ai-summary-text" id="aiSummaryText">Generating analysis summary...</p>
+              <h4 class="box-heading">Page Summary</h4>
+              <p class="ai-summary-text" id="aiSummaryText">Preparing summary...</p>
             </div>
 
-            <!-- Comprehensive Site & Architectural Overview -->
+            <!-- Comprehensive Site Overview -->
             <div class="ai-overview-box">
               <h4 class="box-heading">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
                   <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
                 </svg>
-                Detailed Page &amp; Architectural Overview
+                Detailed Website Overview
               </h4>
               <div class="ai-overview-body" id="aiDetailedOverviewText">
                 <!-- Populated via JS -->
               </div>
               <div class="ai-rendering-verdict-box">
-                <span class="verdict-label">Rendering Architecture Verdict:</span>
-                <span class="verdict-text" id="aiRenderingVerdict">Evaluating runtime content pipeline...</span>
+                <span class="verdict-label">Content Loading Note:</span>
+                <span class="verdict-text" id="aiRenderingVerdict">Checking how page content loads...</span>
               </div>
             </div>
 
@@ -667,7 +720,7 @@
               <div class="sw-column strengths">
                 <div class="sw-header">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  <span>Identified SEO Strengths</span>
+                  <span>What Is Working Well</span>
                 </div>
                 <ul class="sw-list" id="aiStrengthsList">
                   <!-- Populated via JS -->
@@ -677,7 +730,7 @@
               <div class="sw-column weaknesses">
                 <div class="sw-header">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                  <span>Areas for Improvement</span>
+                  <span>What Needs Attention</span>
                 </div>
                 <ul class="sw-list" id="aiWeaknessesList">
                   <!-- Populated via JS -->
@@ -779,7 +832,7 @@
           </div>
         </div>
 
-        <!-- Full-Stack Runtime Rendering & Hydration Diagnostics -->
+        <!-- Page Loading & Content Availability -->
         <div class="card runtime-card" id="runtimeCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -787,30 +840,30 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
               </span>
               <div>
-                <h3 class="card-title">Full-Stack Runtime Content Rendering &amp; Hydration</h3>
-                <span class="card-subtitle">Server-Side Rendering (SSR), Client-Side Hydration (CSR/SPA), and Bot Crawlability</span>
+                <h3 class="card-title">Page Loading &amp; Content Availability</h3>
+                <span class="card-subtitle">Shows how the page renders content and whether search engines can read it directly</span>
               </div>
             </div>
-            <span class="badge-subtle" id="runtimeVerdictBadge">Optimal SSR</span>
+            <span class="badge-subtle" id="runtimeVerdictBadge">Search Ready</span>
           </div>
 
           <div class="card-body">
             <div class="runtime-specs-grid">
               <div class="runtime-spec-item">
-                <span class="r-label">Detected Framework</span>
-                <span class="r-val" id="rFramework">Analyzing...</span>
+                <span class="r-label">Site Setup</span>
+                <span class="r-val" id="rFramework">Checking...</span>
               </div>
               <div class="runtime-spec-item">
-                <span class="r-label">Rendering Architecture</span>
-                <span class="r-val" id="rStrategy">Analyzing...</span>
+                <span class="r-label">How Content Loads</span>
+                <span class="r-val" id="rStrategy">Checking...</span>
               </div>
               <div class="runtime-spec-item">
-                <span class="r-label">Search Crawlability</span>
-                <span class="r-val" id="rCrawlability">Analyzing...</span>
+                <span class="r-label">Search Visibility</span>
+                <span class="r-val" id="rCrawlability">Checking...</span>
               </div>
               <div class="runtime-spec-item">
-                <span class="r-label">Hydration Payload</span>
-                <span class="r-val" id="rHydration">Analyzing...</span>
+                <span class="r-label">Dynamic Updates</span>
+                <span class="r-val" id="rHydration">Checking...</span>
               </div>
             </div>
 
@@ -820,21 +873,21 @@
                 <span class="s-val" id="rTotalScripts">0</span>
               </div>
               <div class="script-stat">
-                <span class="s-name">External Bundles:</span>
+                <span class="s-name">External Scripts:</span>
                 <span class="s-val" id="rExternalScripts">0</span>
               </div>
               <div class="script-stat">
-                <span class="s-name">Non-Blocking (Async/Defer):</span>
+                <span class="s-name">Deferred / Async:</span>
                 <span class="s-val" id="rNonBlockingScripts">0</span>
               </div>
               <div class="script-stat">
-                <span class="s-name">Render-Blocking:</span>
+                <span class="s-name">Blocking Scripts:</span>
                 <span class="s-val" id="rBlockingScripts">0</span>
               </div>
             </div>
 
             <div class="runtime-insights-box">
-              <h5 class="box-subheading">Runtime Insights &amp; Search Engine Accessibility</h5>
+              <h5 class="box-subheading">Content Loading Notes</h5>
               <ul class="runtime-insights-list" id="runtimeInsightsList">
                 <!-- Populated via JS -->
               </ul>
@@ -842,7 +895,7 @@
           </div>
         </div>
 
-        <!-- Deep Agentic Exploration & Architecture Card (Populated in Deep Crawl Mode) -->
+        <!-- Site Navigation & Linked Pages (Populated in Full Site Review Mode) -->
         <div class="card agentic-arch-card hidden" id="agenticArchCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -850,16 +903,16 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path><line x1="8" y1="16" x2="8" y2="16"></line><line x1="16" y1="16" x2="16" y2="16"></line></svg>
               </span>
               <div>
-                <h3 class="card-title">Agentic Multi-Page Exploration &amp; Architecture</h3>
-                <span class="card-subtitle">Autonomous discovery and architectural inspection of key internal pathways</span>
+                <h3 class="card-title">Site Navigation &amp; Linked Pages</h3>
+                <span class="card-subtitle">Key internal pages linked from this address</span>
               </div>
             </div>
-            <span class="badge-subtle" id="agenticLinksDiscoveredBadge">0 Links Discovered</span>
+            <span class="badge-subtle" id="agenticLinksDiscoveredBadge">0 Links Found</span>
           </div>
 
           <div class="card-body">
             <p class="agentic-card-desc">
-              The agentic bot traversed key internal pathways to evaluate full-site depth, topical clustering, and navigational hierarchy:
+              Below are the primary internal pages found by following navigation links on this website:
             </p>
             <div class="agentic-routes-list" id="agenticRoutesList">
               <!-- Populated via JS -->
@@ -990,7 +1043,7 @@
           </div>
         </div>
 
-        <!-- Client & Server Runtime Environment Telemetry Card -->
+        <!-- Viewing Context & Compatibility (No internal server/system details exposed) -->
         <div class="card env-telemetry-card">
           <div class="card-header">
             <div class="card-title-group">
@@ -998,28 +1051,24 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
               </span>
               <div>
-                <h3 class="card-title">Client &amp; Server Runtime Environment Telemetry</h3>
-                <span class="card-subtitle">Enterprise client-hints inspection, browser layout engine, and cloud runtime telemetry</span>
+                <h3 class="card-title">Viewing Context &amp; Compatibility</h3>
+                <span class="card-subtitle">Browser and display details used while reviewing how visitors experience this page</span>
               </div>
             </div>
-            <span class="badge-subtle" id="envModeBadge">Edge Telemetry</span>
+            <span class="badge-subtle" id="envModeBadge">Display Profile</span>
           </div>
 
           <div class="card-body">
             <div class="env-telemetry-grid">
               <div class="env-col">
-                <h5 class="env-col-header">Client Browser &amp; Architecture</h5>
-                <div class="env-row"><span class="env-k">Browser Engine:</span> <span class="env-v" id="envBrowser">Detecting...</span></div>
-                <div class="env-row"><span class="env-k">Operating System:</span> <span class="env-v" id="envOs">Detecting...</span></div>
-                <div class="env-row"><span class="env-k">Device Classification:</span> <span class="env-v" id="envDevice">Detecting...</span></div>
-                <div class="env-row"><span class="env-k">W3C Client Hints:</span> <span class="env-v" id="envClientHints">Supported</span></div>
+                <h5 class="env-col-header">Visitor Browser</h5>
+                <div class="env-row"><span class="env-k">Browser:</span> <span class="env-v" id="envBrowser">Standard Browser</span></div>
+                <div class="env-row"><span class="env-k">Device View:</span> <span class="env-v" id="envDevice">Desktop</span></div>
               </div>
               <div class="env-col">
-                <h5 class="env-col-header">Server Host &amp; Cloud Runtime</h5>
-                <div class="env-row"><span class="env-k">Runtime Engine:</span> <span class="env-v" id="envPython">Python 3.14 + Flask 3.1</span></div>
-                <div class="env-row"><span class="env-k">Hosting Architecture:</span> <span class="env-v" id="envHost">Vercel Serverless / Cloud</span></div>
-                <div class="env-row"><span class="env-k">Anti-SSRF Protection:</span> <span class="env-v text-success font-bold">Active (RFC 1918 / Cloud Metadata Pinning)</span></div>
-                <div class="env-row"><span class="env-k">AI Neural Model:</span> <span class="env-v" id="envModel">gemini-flash-lite-latest</span></div>
+                <h5 class="env-col-header">Display &amp; Connection</h5>
+                <div class="env-row"><span class="env-k">Preferred Language:</span> <span class="env-v" id="envLanguage">English</span></div>
+                <div class="env-row"><span class="env-k">Connection Check:</span> <span class="env-v text-success font-bold" id="envConnectionNote">Verified Public Access</span></div>
               </div>
             </div>
           </div>
@@ -1030,6 +1079,7 @@
           <p>Generated by AI URL Analyzer &bull; Website SEO Audit Report &bull; Evaluated on <span id="printDate"></span></p>
         </div>
       </section>
+      </template>
     </main>
 
     <!-- Clean, Professional Footer -->
@@ -1050,7 +1100,8 @@
     <span id="toastMessage">Copied to clipboard!</span>
   </div>
 
-  <!-- Audit History Modal (IndexedDB-Powered) -->
+  <template id="modalsTemplate">
+  <!-- Audit History Modal -->
   <div class="modal-backdrop hidden" id="historyModal" role="dialog" aria-modal="true">
     <div class="modal-dialog">
       <div class="modal-header">
@@ -1062,11 +1113,11 @@
       </div>
       <div class="modal-body">
         <div class="history-top-bar">
-          <p class="modal-subtitle">Stored locally in your browser (IndexedDB) &bull; Zero server database configuration required:</p>
+          <p class="modal-subtitle">Your recent website reports are kept privately in this browser for quick access.</p>
           <button type="button" class="btn btn-outline btn-xs text-danger" id="btnClearAllHistory">Clear All</button>
         </div>
         <div class="history-list" id="historyListContainer">
-          <!-- Populated dynamically via IndexedDB in JS -->
+          <!-- Populated dynamically from browser storage -->
         </div>
       </div>
     </div>
@@ -1146,6 +1197,7 @@
       </div>
     </div>
   </div>
+  </template>
 
   <script src="/static/js/app.js"></script>
 </body>

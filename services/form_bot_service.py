@@ -216,9 +216,11 @@ class FormBotService:
             ))
 
     def _execute_passive_mode(self) -> None:
-        """Mode A: Strictly passive. Audits fields, structures, and security without any synthetic calls."""
+        """Read-only pass: inspects fields, attributes, and safety without submitting forms."""
         step_idx = 1
         for form in self.discovered_forms:
+            field_word = "field" if len(form.fields) == 1 else "fields"
+            csrf_note = "Security token found." if form.has_csrf_token else "No hidden security token detected."
             self.interaction_log.append(AgentInteractionStep(
                 timestamp=datetime.now(timezone.utc).isoformat(),
                 step_number=step_idx,
@@ -226,7 +228,7 @@ class FormBotService:
                 target_selector=f"form#{form.form_id}",
                 value_used=None,
                 status="SUCCESS",
-                notes=f"Discovered {len(form.fields)} fields. Method={form.method}. CSRF={form.has_csrf_token}. Mode A passive inspection.",
+                notes=f"Found {len(form.fields)} {field_word} using {form.method}. {csrf_note}",
             ))
             step_idx += 1
 

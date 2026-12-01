@@ -358,3 +358,39 @@ def test_favicon_endpoints(client):
     assert res_png.status_code == 200
 
 
+def test_dom_hides_system_information(client):
+    """Ensure internal server versions, hashes, and model IDs are not exposed in HTML DOM."""
+    res = client.get("/")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    for sensitive in ["Python 3.14", "Flask 3.1", "Vercel Serverless", "RFC 1918", "gemini-flash-lite-latest", "Merkle DOM Root Hash", "Client &amp; Server Runtime Environment Telemetry"]:
+        assert sensitive not in html
+
+
+@patch("app.LiveSnapshotEngine.can_use_playwright", return_value=False)
+@patch("app.validate_url", return_value="https://example.com")
+@patch("app.SafeURLFetcher.fetch")
+def test_live_audit_15_snapshots_endpoint(mock_fetch, mock_validate, mock_pw, client):
+    """Ensure /api/live-audit/snapshots and /api/live-audit/start return 15 snapshots cleanly without 500 error."""
+    mock_fetch.return_value = {
+        "final_url": "https://example.com",
+        "html_content": "<html><head><title>Example Live Page</title></head><body><h1>Hello</h1><p>Test content paragraph.</p></body></html>",
+        "status_code": 200,
+    }
+
+    res = client.post("/api/live-audit/snapshots", json={"url": "https://example.com"})
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data["expected_snapshots"] == 15
+    assert data["interval_seconds"] == 4.0
+    assert data["captured_snapshots_count"] == 15
+    assert len(data["snapshots"]) == 15
+    assert data["snapshots"][-1]["screenshot_b64"].startswith("data:image/jpeg;base64,")
+
+    start_res = client.post("/api/live-audit/start", json={"url": "https://example.com"})
+    assert start_res.status_code == 200
+    start_data = start_res.get_json()
+    assert start_data["status"] == "completed"
+    assert len(start_data["snapshots"]) == 15
+
+

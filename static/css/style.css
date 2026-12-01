@@ -3225,6 +3225,213 @@ body {
 }
 
 /* ==========================================================================
+   Virtual Background Viewport & Owner/Organization Schema Summaries
+   ========================================================================== */
+.virtual-viewport-wrap {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0f172a;
+  margin-bottom: 1.15rem;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+.virtual-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.85rem;
+  background: #1e293b;
+  border-bottom: 1px solid #334155;
+}
+
+.vb-dots {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.vb-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.vb-dot.red { background: #ef4444; }
+.vb-dot.yellow { background: #f59e0b; }
+.vb-dot.green { background: #22c55e; }
+
+.vb-address {
+  flex: 1;
+  min-width: 0;
+  background: #0f172a;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vb-status-pill {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+  flex-shrink: 0;
+}
+
+.virtual-screenshot-stage {
+  position: relative;
+  min-height: 240px;
+  max-height: 460px;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.virtual-screenshot-img {
+  width: 100%;
+  height: auto;
+  max-height: 460px;
+  object-fit: contain;
+  display: block;
+}
+
+.virtual-screenshot-placeholder {
+  padding: 2.5rem 1.25rem;
+  text-align: center;
+  color: #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.virtual-screenshot-placeholder p {
+  margin: 0;
+  font-size: 0.86rem;
+  max-width: 440px;
+}
+
+.owner-org-section {
+  margin-bottom: 1.25rem;
+}
+
+.owner-org-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.85rem;
+  margin-top: 0.55rem;
+}
+
+.owner-org-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.owner-org-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.owner-name-link {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--primary-600);
+  text-decoration: none;
+}
+
+.owner-name-link:hover {
+  text-decoration: underline;
+}
+
+.owner-name-text {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+.owner-org-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.owner-rating-line {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #0369a1;
+}
+
+.entity-summary-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin: 0.35rem 0 0.5rem;
+}
+
+.entity-title-link,
+.schema-inline-link {
+  color: var(--primary-600);
+  text-decoration: none;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.entity-title-link:hover,
+.schema-inline-link:hover {
+  text-decoration: underline;
+}
+
+.schema-links-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  padding-top: 0.45rem;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.schema-link-pill {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--primary-700, #4338ca);
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 6px;
+  padding: 0.18rem 0.5rem;
+  text-decoration: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schema-link-pill:hover {
+  background: #e0e7ff;
+  text-decoration: underline;
+}
+
+/* ==========================================================================
    Print / PDF Stylesheet
    ========================================================================== */
 @media print {

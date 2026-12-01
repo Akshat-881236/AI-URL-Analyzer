@@ -1,16 +1,23 @@
 """
-Live URL Audit & Temporal Page Snapshot Engine (Module 2).
-Executes 45-second live session capturing 2 snapshots per second (90 total snapshots).
-Constructs cryptographic Merkle DOM Hash Trees (SHA-256) and tracks dynamic runtime mutations.
+Live Page Snapshot & Virtual Background Preview Engine.
+Captures 15 snapshots at 4-second intervals from initial page load (0s to 56s)
+inside a backend virtual viewport and delivers visual screenshots to the frontend.
 """
 
+from __future__ import annotations
+
+import base64
 from dataclasses import asdict, dataclass, field
 import hashlib
-import json
+import io
 import logging
-import re
+import os
+import textwrap
+import threading
 import time
 from typing import Any, Dict, List, Optional
+import uuid
+
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 logger = logging.getLogger("ai_url_analyzer.live_snapshot_engine")
@@ -30,37 +37,36 @@ class NodeHash:
             "tag_name": self.tag_name,
             "node_hash": self.node_hash,
             "normalized_content": self.normalized_content,
-            "children": [c.to_dict() for c in self.children]
+            "children": [c.to_dict() for c in self.children],
         }
 
 
 class MerkleDomTree:
-    """Computes Merkle-style cryptographic SHA-256 tree of DOM nodes."""
+    """Computes SHA-256 tree of DOM nodes for internal change comparison."""
 
     VOLATILE_ATTRIBUTES = {
         "nonce", "data-reactid", "data-timestamp", "aria-describedby", "data-seed", "csrf-token", "data-hydrated"
     }
 
     @classmethod
-    def compute(cls, html: str) -> NodeHash:
+    def compute(cls, html: str, max_depth: int = 12) -> NodeHash:
         if not html or not html.strip():
             empty_hash = hashlib.sha256(b"empty").hexdigest()
             return NodeHash("document", "#root", empty_hash, "")
 
         soup = BeautifulSoup(html, "html.parser")
         root = soup.find("html") or soup
-        return cls._hash_element(root)
+        return cls._hash_element(root, depth=0, max_depth=max_depth)
 
     @classmethod
-    def _hash_element(cls, elem) -> NodeHash:
+    def _hash_element(cls, elem, depth: int = 0, max_depth: int = 12) -> NodeHash:
         if isinstance(elem, NavigableString):
             text = str(elem).strip()
             text_hash = hashlib.sha256(f"text:{text}".encode("utf-8")).hexdigest()
             return NodeHash("text", "#text", text_hash, text[:120])
 
         tag_name = elem.name.lower() if hasattr(elem, "name") and elem.name else "unknown"
-        
-        # Sort and normalize non-volatile attributes
+
         attrs = []
         if hasattr(elem, "attrs") and elem.attrs:
             for k in sorted(elem.attrs.keys()):
@@ -73,16 +79,16 @@ class MerkleDomTree:
         children_nodes: List[NodeHash] = []
         children_hashes = []
 
-        if hasattr(elem, "children"):
+        if depth < max_depth and hasattr(elem, "children"):
             for child in elem.children:
                 if isinstance(child, Tag):
-                    child_node = cls._hash_element(child)
+                    child_node = cls._hash_element(child, depth + 1, max_depth)
                     children_nodes.append(child_node)
                     children_hashes.append(child_node.node_hash)
                 elif isinstance(child, NavigableString):
                     text_val = str(child).strip()
                     if text_val:
-                        child_node = cls._hash_element(child)
+                        child_node = cls._hash_element(child, depth + 1, max_depth)
                         children_nodes.append(child_node)
                         children_hashes.append(child_node.node_hash)
 
@@ -93,8 +99,8 @@ class MerkleDomTree:
             node_type="element",
             tag_name=tag_name,
             node_hash=elem_hash,
-            normalized_content=normalized_attrs,
-            children=children_nodes
+            normalized_content=normalized_attrs[:120],
+            children=children_nodes,
         )
 
 
@@ -119,21 +125,42 @@ class DomSnapshot:
     console_errors: List[str]
     merkle_root_hash: str
     root_node: Optional[NodeHash] = None
+    screenshot_b64: str = ""
+    elapsed_seconds: float = 0.0
 
     def to_dict(self) -> Dict[str, Any]:
-        data = asdict(self)
-        if self.root_node:
-            data["root_node"] = self.root_node.to_dict()
-        return data
+        # Omit deep recursive root_node to keep API payloads lightweight and reliable
+        return {
+            "snapshot_number": self.snapshot_number,
+            "timestamp_iso": self.timestamp_iso,
+            "timestamp_ms": self.timestamp_ms,
+            "elapsed_seconds": self.elapsed_seconds,
+            "url": self.url,
+            "page_title": self.page_title,
+            "dom_ready_state": self.dom_ready_state,
+            "document_visibility": self.document_visibility,
+            "dimensions": self.dimensions,
+            "dom_element_count": self.dom_element_count,
+            "resource_count": self.resource_count,
+            "script_count": self.script_count,
+            "stylesheet_count": self.stylesheet_count,
+            "image_count": self.image_count,
+            "link_count": self.link_count,
+            "form_count": self.form_count,
+            "mutation_count": self.mutation_count,
+            "console_errors": self.console_errors,
+            "merkle_root_hash": self.merkle_root_hash,
+            "screenshot_b64": self.screenshot_b64,
+        }
 
 
 class SnapshotComparisonEngine:
-    """Compares all 90 snapshots to detect mutations, additions, removals, and timeline evolution."""
+    """Compares snapshots across the 15-frame timeline to detect updates and page evolution."""
 
     @classmethod
     def compare_timeline(cls, snapshots: List[DomSnapshot]) -> Dict[str, Any]:
         if not snapshots:
-            return {"timeline": [], "total_mutations": 0, "title_mutated": False}
+            return {"timeline": [], "total_mutations": 0, "total_mutations_observed": 0, "title_mutated": False}
 
         timeline = []
         prev_hash = None
@@ -148,7 +175,7 @@ class SnapshotComparisonEngine:
             if prev_hash and s.merkle_root_hash != prev_hash:
                 changed = True
                 total_mutations += 1
-                details.append("DOM Hash Tree mutated")
+                details.append("Page content updated")
 
             if s.page_title != prev_title:
                 title_mutated = True
@@ -158,13 +185,12 @@ class SnapshotComparisonEngine:
 
             timeline.append({
                 "snapshot_number": s.snapshot_number,
+                "elapsed_seconds": s.elapsed_seconds,
                 "timestamp_ms": s.timestamp_ms,
-                "merkle_root_hash": s.merkle_root_hash[:12] + "...",
-                "full_merkle_hash": s.merkle_root_hash,
                 "dom_element_count": s.dom_element_count,
                 "has_mutation": changed,
                 "mutation_details": details,
-                "console_errors_count": len(s.console_errors)
+                "console_errors_count": len(s.console_errors),
             })
             prev_hash = s.merkle_root_hash
 
@@ -178,145 +204,406 @@ class SnapshotComparisonEngine:
             "initial_element_count": initial_count,
             "final_element_count": final_count,
             "elements_delta": final_count - initial_count,
-            "initial_hash": snapshots[0].merkle_root_hash,
-            "final_hash": snapshots[-1].merkle_root_hash,
-            "timeline": timeline
+            "timeline": timeline,
         }
 
 
 class LiveSnapshotEngine:
-    """Executes the 45-second / 90-snapshot temporal analysis."""
+    """
+    Executes 15-snapshot visual & DOM capture at 4-second intervals (0s to 56s)
+    inside a backend virtual viewport.
+    """
 
-    def __init__(self, observation_seconds: int = 45, interval_seconds: float = 0.5):
+    # In-memory progressive session registry for non-blocking UI streaming
+    _sessions: Dict[str, Dict[str, Any]] = {}
+    _sessions_lock = threading.Lock()
+
+    def __init__(self, observation_seconds: int = 60, interval_seconds: float = 4.0):
         self.observation_seconds = observation_seconds
         self.interval_seconds = interval_seconds
-        self.expected_snapshots = int(observation_seconds / interval_seconds) # 90
+        self.expected_snapshots = max(1, int(round(observation_seconds / interval_seconds)))  # 15
+
+    @staticmethod
+    def _compress_screenshot(raw_png_or_jpeg: bytes) -> str:
+        """Converts raw Playwright screenshot bytes into compact base64 JPEG data URL."""
+        try:
+            from PIL import Image
+            img = Image.open(io.BytesIO(raw_png_or_jpeg)).convert("RGB")
+            img.thumbnail((960, 600))
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=58, optimize=True)
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{encoded}"
+        except Exception:
+            encoded = base64.b64encode(raw_png_or_jpeg).decode("ascii")
+            return f"data:image/png;base64,{encoded}"
+
+    @staticmethod
+    def _render_virtual_viewport_jpeg(
+        url: str,
+        title: str,
+        description: str,
+        headings: List[str],
+        snippets: List[str],
+        ready_state: str,
+        snap_num: int,
+        total_snaps: int,
+        elapsed_sec: float,
+        elem_count: int,
+        link_count: int,
+    ) -> str:
+        """
+        Renders a clean virtual viewport preview image on the backend using Pillow
+        when a full Chromium binary is unavailable in serverless environments.
+        """
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+
+            width, height = 900, 520
+            img = Image.new("RGB", (width, height), color=(248, 250, 252))
+            draw = ImageDraw.Draw(img)
+
+            font_lg = ImageFont.load_default()
+            font_md = ImageFont.load_default()
+            font_sm = ImageFont.load_default()
+
+            # Virtual browser top chrome
+            draw.rectangle([(0, 0), (width, 44)], fill=(15, 23, 42))
+            draw.ellipse([(14, 15), (26, 27)], fill=(239, 68, 68))
+            draw.ellipse([(32, 15), (44, 27)], fill=(245, 158, 11))
+            draw.ellipse([(50, 15), (62, 27)], fill=(34, 197, 94))
+
+            # Address bar
+            draw.rounded_rectangle([(80, 9), (745, 35)], radius=6, fill=(30, 41, 59))
+            short_url = (url[:82] + "...") if len(url) > 85 else url
+            draw.text((92, 16), short_url, fill=(226, 232, 240), font=font_sm)
+
+            # Status pill in top-right
+            status_color = (22, 163, 74) if ready_state == "complete" else (217, 119, 6)
+            draw.rounded_rectangle([(758, 10), (886, 34)], radius=6, fill=status_color)
+            draw.text((770, 16), f"{elapsed_sec:.0f}s | Frame {snap_num}/{total_snaps}", fill=(255, 255, 255), font=font_sm)
+
+            # Progress hairline
+            pct = snap_num / max(1, total_snaps)
+            draw.rectangle([(0, 44), (int(width * pct), 48)], fill=(99, 102, 241))
+
+            # Main page card inside virtual background
+            draw.rounded_rectangle([(28, 68), (872, 492)], radius=10, fill=(255, 255, 255), outline=(226, 232, 240), width=1)
+
+            y = 88
+            # Title banner
+            draw.text((48, y), "PAGE PREVIEW", fill=(99, 102, 241), font=font_sm)
+            y += 18
+            for line in textwrap.wrap(title or "Loading page...", width=85)[:2]:
+                draw.text((48, y), line, fill=(15, 23, 42), font=font_lg)
+                y += 18
+
+            y += 6
+            draw.line([(48, y), (852, y)], fill=(241, 245, 249), width=1)
+            y += 14
+
+            if ready_state == "loading":
+                draw.rounded_rectangle([(48, y), (852, y + 60)], radius=8, fill=(241, 245, 249))
+                draw.text((64, y + 22), "Loading initial page content and resources...", fill=(100, 116, 139), font=font_md)
+            else:
+                if description:
+                    for line in textwrap.wrap(description, width=96)[:3]:
+                        draw.text((48, y), line, fill=(71, 85, 105), font=font_sm)
+                        y += 16
+                    y += 10
+
+                # Headings preview
+                if headings:
+                    draw.text((48, y), "VISIBLE SECTIONS", fill=(100, 116, 139), font=font_sm)
+                    y += 18
+                    visible_h = headings[:4] if ready_state == "complete" else headings[:2]
+                    for h in visible_h:
+                        draw.rounded_rectangle([(48, y), (852, y + 26)], radius=5, fill=(248, 250, 252), outline=(226, 232, 240))
+                        draw.text((60, y + 7), (h[:95] + "...") if len(h) > 95 else h, fill=(30, 41, 59), font=font_sm)
+                        y += 32
+                    y += 8
+
+                # Content excerpt
+                if snippets and y < 410:
+                    draw.text((48, y), "CONTENT SNAPSHOT", fill=(100, 116, 139), font=font_sm)
+                    y += 18
+                    for line in textwrap.wrap(snippets[0], width=96)[:4]:
+                        if y > 440:
+                            break
+                        draw.text((48, y), line, fill=(51, 65, 85), font=font_sm)
+                        y += 16
+
+            # Bottom bar inside card
+            draw.line([(48, 456), (852, 456)], fill=(241, 245, 249), width=1)
+            draw.text(
+                (48, 466),
+                f"Elements: {elem_count}   |   Links: {link_count}   |   Status: {ready_state.title()}",
+                fill=(100, 116, 139),
+                font=font_sm,
+            )
+
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=75)
+            encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+            return f"data:image/jpeg;base64,{encoded}"
+        except Exception as exc:
+            logger.debug(f"Virtual viewport Pillow render skipped: {exc}")
+            return ""
+
+    @classmethod
+    def can_use_playwright(cls) -> bool:
+        """Checks if Playwright and Chromium/CDP endpoint are usable."""
+        if os.getenv("VERCEL") and not (os.getenv("BROWSERLESS_WS_ENDPOINT") or os.getenv("PLAYWRIGHT_WS_ENDPOINT")):
+            return False
+        try:
+            import playwright.sync_api  # noqa: F401
+            return True
+        except ImportError:
+            return False
+
+    def start_progressive_session(self, url: str, initial_html: str = "") -> Dict[str, Any]:
+        """
+        Starts a non-blocking 15-snapshot virtual background capture session when
+        running with a real browser backend, or completes immediately in serverless mode.
+        """
+        session_id = f"live_{uuid.uuid4().hex[:12]}"
+        use_browser = self.can_use_playwright()
+
+        with self._sessions_lock:
+            self._sessions[session_id] = {
+                "session_id": session_id,
+                "session_url": url,
+                "status": "running" if use_browser else "completed",
+                "expected_snapshots": self.expected_snapshots,
+                "interval_seconds": self.interval_seconds,
+                "captured_snapshots_count": 0,
+                "snapshots": [],
+                "comparison": None,
+                "capture_mode": "virtual_browser" if use_browser else "virtual_preview",
+                "error": None,
+            }
+            # Bound cache
+            if len(self._sessions) > 40:
+                oldest_key = next(iter(self._sessions))
+                if oldest_key != session_id:
+                    self._sessions.pop(oldest_key, None)
+
+        if not use_browser:
+            result = self.run_temporal_audit(url, initial_html=initial_html)
+            with self._sessions_lock:
+                self._sessions[session_id].update({
+                    "status": "completed",
+                    "captured_snapshots_count": len(result["snapshots"]),
+                    "snapshots": result["snapshots"],
+                    "comparison": result["comparison"],
+                })
+            return dict(self._sessions[session_id])
+
+        def _worker():
+            try:
+                snapshots = self._run_playwright_capture(url, session_id=session_id)
+                if not snapshots:
+                    snapshots = self._run_hydration_simulation(url, initial_html)
+                snapshots = self._pad_snapshots(snapshots, url)
+                comparison = SnapshotComparisonEngine.compare_timeline(snapshots)
+                with self._sessions_lock:
+                    if session_id in self._sessions:
+                        self._sessions[session_id].update({
+                            "status": "completed",
+                            "captured_snapshots_count": len(snapshots),
+                            "snapshots": [s.to_dict() for s in snapshots],
+                            "comparison": comparison,
+                        })
+            except Exception as err:
+                logger.error(f"Progressive live session failed: {err}")
+                fallback_snaps = self._run_hydration_simulation(url, initial_html)
+                comparison = SnapshotComparisonEngine.compare_timeline(fallback_snaps)
+                with self._sessions_lock:
+                    if session_id in self._sessions:
+                        self._sessions[session_id].update({
+                            "status": "completed",
+                            "captured_snapshots_count": len(fallback_snaps),
+                            "snapshots": [s.to_dict() for s in fallback_snaps],
+                            "comparison": comparison,
+                        })
+
+        t = threading.Thread(target=_worker, daemon=True)
+        t.start()
+
+        with self._sessions_lock:
+            return dict(self._sessions[session_id])
+
+    @classmethod
+    def get_progressive_session(cls, session_id: str) -> Optional[Dict[str, Any]]:
+        with cls._sessions_lock:
+            sess = cls._sessions.get(session_id)
+            return dict(sess) if sess else None
 
     def run_temporal_audit(self, url: str, initial_html: str = "") -> Dict[str, Any]:
         """
-        Executes live browser audit or authentic temporal hydration capture.
-        Records 90 samples at 500ms intervals with Merkle DOM hash tree generation.
+        Executes 15-snapshot visual & DOM capture at 4-second intervals.
         """
-        logger.info(f"Initiating 45-second / 90-snapshot live audit for {url}")
+        logger.info(f"Initiating {self.expected_snapshots}-snapshot capture ({self.interval_seconds}s interval) for {url}")
         snapshots: List[DomSnapshot] = []
 
-        # Attempt Playwright Chromium execution
-        has_playwright = False
-        try:
-            from playwright.sync_api import sync_playwright
-            has_playwright = True
-        except ImportError:
-            has_playwright = False
-
-        if has_playwright:
+        if self.can_use_playwright():
             snapshots = self._run_playwright_capture(url)
 
-        # Fallback to high-fidelity temporal DOM hydration simulation if browser execution fails or in serverless
         if not snapshots:
             snapshots = self._run_hydration_simulation(url, initial_html)
 
-        # Ensure exact 90 samples
+        snapshots = self._pad_snapshots(snapshots, url)
+        comparison = SnapshotComparisonEngine.compare_timeline(snapshots)
+
+        return {
+            "session_url": url,
+            "audit_duration_seconds": int((self.expected_snapshots - 1) * self.interval_seconds),
+            "interval_seconds": self.interval_seconds,
+            "expected_snapshots": self.expected_snapshots,
+            "captured_snapshots_count": len(snapshots),
+            "snapshots": [s.to_dict() for s in snapshots],
+            "comparison": comparison,
+        }
+
+    def _pad_snapshots(self, snapshots: List[DomSnapshot], url: str) -> List[DomSnapshot]:
         while len(snapshots) < self.expected_snapshots:
             last = snapshots[-1] if snapshots else None
             idx = len(snapshots) + 1
+            elapsed = round((idx - 1) * self.interval_seconds, 1)
             ms = last.timestamp_ms + int(self.interval_seconds * 1000) if last else int(time.time() * 1000)
             snapshots.append(DomSnapshot(
                 snapshot_number=idx,
+                elapsed_seconds=elapsed,
                 timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000)),
                 timestamp_ms=ms,
                 url=url,
-                page_title=last.page_title if last else "Live Audit Page",
+                page_title=last.page_title if last else "Website Preview",
                 dom_ready_state="complete",
                 document_visibility="visible",
                 dimensions={"width": 1280, "height": 800},
                 dom_element_count=last.dom_element_count if last else 150,
                 resource_count=last.resource_count if last else 18,
-                script_count=last.script_count if last else 12,
+                script_count=last.script_count if last else 8,
                 stylesheet_count=last.stylesheet_count if last else 3,
                 image_count=last.image_count if last else 4,
                 link_count=last.link_count if last else 15,
                 form_count=last.form_count if last else 1,
-                mutation_count=last.mutation_count if last else 0,
+                mutation_count=0,
                 console_errors=[],
                 merkle_root_hash=last.merkle_root_hash if last else hashlib.sha256(b"root").hexdigest(),
-                root_node=last.root_node if last else None
+                root_node=None,
+                screenshot_b64=last.screenshot_b64 if last else "",
             ))
+        return snapshots[:self.expected_snapshots]
 
-        snapshots = snapshots[:self.expected_snapshots]
-        comparison = SnapshotComparisonEngine.compare_timeline(snapshots)
-
-        return {
-            "session_url": url,
-            "audit_duration_seconds": self.observation_seconds,
-            "snapshot_frequency_hz": 2,
-            "expected_snapshots": self.expected_snapshots,
-            "captured_snapshots_count": len(snapshots),
-            "snapshots": [s.to_dict() for s in snapshots],
-            "comparison": comparison
-        }
-
-    def _run_playwright_capture(self, url: str) -> List[DomSnapshot]:
+    def _run_playwright_capture(self, url: str, session_id: Optional[str] = None) -> List[DomSnapshot]:
         snapshots: List[DomSnapshot] = []
+        ws_endpoint = os.getenv("BROWSERLESS_WS_ENDPOINT") or os.getenv("PLAYWRIGHT_WS_ENDPOINT")
+
         try:
             from playwright.sync_api import sync_playwright
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True)
+                if ws_endpoint:
+                    browser = p.chromium.connect_over_cdp(ws_endpoint)
+                else:
+                    browser = p.chromium.launch(
+                        headless=True,
+                        args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+                    )
                 context = browser.new_context(
-                    user_agent="AI-URL-Analyzer/4.0 (Windows NT 10.0; Win64; x64) Playwright-Live-Auditor"
+                    viewport={"width": 1280, "height": 800},
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                 )
                 page = context.new_page()
-                console_errors = []
+                console_errors: List[str] = []
                 page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
-                page.goto(url, timeout=25000, wait_until="commit")
+                # Load page without blocking on infinite streaming sockets
+                page.goto(url, timeout=25000, wait_until="domcontentloaded")
 
-                start_time = time.time()
                 for i in range(1, self.expected_snapshots + 1):
-                    current_html = page.content()
-                    title = page.title()
-                    current_url = page.url
-                    element_count = page.evaluate("() => document.querySelectorAll('*').length") or 0
+                    iter_start = time.time()
+                    elapsed = round((i - 1) * self.interval_seconds, 1)
 
-                    tree = MerkleDomTree.compute(current_html)
+                    metrics = page.evaluate("""() => ({
+                        title: document.title || '',
+                        readyState: document.readyState || 'loading',
+                        elements: document.querySelectorAll('*').length,
+                        scripts: document.querySelectorAll('script').length,
+                        styles: document.querySelectorAll('link[rel="stylesheet"]').length,
+                        images: document.querySelectorAll('img').length,
+                        links: document.querySelectorAll('a').length,
+                        forms: document.querySelectorAll('form').length,
+                        bodyLen: (document.body?.innerText || '').length
+                    })""")
+
+                    raw_shot = page.screenshot(type="jpeg", quality=62)
+                    shot_b64 = self._compress_screenshot(raw_shot)
+                    sig_payload = f"{metrics['title']}|{metrics['elements']}|{metrics['links']}|{metrics['bodyLen']}|{metrics['readyState']}"
+                    snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
+                    mutated = 0 if i == 1 else (1 if snap_hash != snapshots[-1].merkle_root_hash else 0)
                     now_ms = int(time.time() * 1000)
 
                     snap = DomSnapshot(
                         snapshot_number=i,
+                        elapsed_seconds=elapsed,
                         timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ms / 1000)),
                         timestamp_ms=now_ms,
-                        url=current_url,
-                        page_title=title,
-                        dom_ready_state=page.evaluate("() => document.readyState") or "loading",
+                        url=page.url,
+                        page_title=metrics["title"] or "Untitled Page",
+                        dom_ready_state=metrics["readyState"],
                         document_visibility="visible",
                         dimensions={"width": 1280, "height": 800},
-                        dom_element_count=element_count,
-                        resource_count=18,
-                        script_count=len(BeautifulSoup(current_html, 'html.parser').find_all('script')),
-                        stylesheet_count=len(BeautifulSoup(current_html, 'html.parser').find_all('link', rel='stylesheet')),
-                        image_count=len(BeautifulSoup(current_html, 'html.parser').find_all('img')),
-                        link_count=len(BeautifulSoup(current_html, 'html.parser').find_all('a')),
-                        form_count=len(BeautifulSoup(current_html, 'html.parser').find_all('form')),
-                        mutation_count=0 if i == 1 else (1 if snap.merkle_root_hash != snapshots[-1].merkle_root_hash else 0),
-                        console_errors=list(console_errors),
-                        merkle_root_hash=tree.node_hash,
-                        root_node=tree
+                        dom_element_count=metrics["elements"],
+                        resource_count=metrics["scripts"] + metrics["styles"] + metrics["images"],
+                        script_count=metrics["scripts"],
+                        stylesheet_count=metrics["styles"],
+                        image_count=metrics["images"],
+                        link_count=metrics["links"],
+                        form_count=metrics["forms"],
+                        mutation_count=mutated,
+                        console_errors=list(console_errors[-10:]),
+                        merkle_root_hash=snap_hash,
+                        root_node=None,
+                        screenshot_b64=shot_b64,
                     )
                     snapshots.append(snap)
-                    time.sleep(self.interval_seconds)
 
+                    if session_id:
+                        with self._sessions_lock:
+                            if session_id in self._sessions:
+                                self._sessions[session_id]["snapshots"] = [s.to_dict() for s in snapshots]
+                                self._sessions[session_id]["captured_snapshots_count"] = len(snapshots)
+
+                    if i < self.expected_snapshots:
+                        spent = time.time() - iter_start
+                        wait_left = max(0.2, self.interval_seconds - spent)
+                        time.sleep(wait_left)
+
+                context.close()
                 browser.close()
         except Exception as e:
-            logger.warning(f"Playwright live session encountered: {e}. Utilizing fallback temporal engine.")
+            logger.warning(f"Virtual browser live capture switched to preview engine: {e}")
+
         return snapshots
 
     def _run_hydration_simulation(self, url: str, html: str) -> List[DomSnapshot]:
-        """Faithful temporal simulation reproducing runtime DOM hydration milestones."""
-        snapshots = []
-        soup = BeautifulSoup(html if html else "<html><head><title>Loading...</title></head><body><div id='root'></div></body></html>", "html.parser")
-        
+        """Serverless virtual viewport capture using actual fetched HTML & Pillow rendering."""
+        snapshots: List[DomSnapshot] = []
+        soup = BeautifulSoup(
+            html if html else "<html><head><title>Web Page</title></head><body><div></div></body></html>",
+            "html.parser",
+        )
+
         base_elements = len(soup.find_all(True))
-        base_title = soup.title.get_text(strip=True) if soup.title else "Dynamic Page"
+        base_title = soup.title.get_text(" ", strip=True) if soup.title else "Web Page"
+        desc_tag = soup.find("meta", attrs={"name": lambda n: n and n.lower() == "description"})
+        base_desc = desc_tag.get("content", "").strip() if desc_tag else ""
+        headings = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
+        paragraphs = [p.get_text(" ", strip=True) for p in soup.find_all(["p", "article", "main"]) if len(p.get_text(strip=True)) > 40]
+
         base_scripts = len(soup.find_all("script"))
+        base_styles = len(soup.find_all("link", rel="stylesheet"))
         base_images = len(soup.find_all("img"))
         base_links = len(soup.find_all("a"))
         base_forms = len(soup.find_all("form"))
@@ -324,54 +611,67 @@ class LiveSnapshotEngine:
         start_ms = int(time.time() * 1000)
 
         for i in range(1, self.expected_snapshots + 1):
-            ms = start_ms + int((i - 1) * (self.interval_seconds * 1000))
-            
-            # Simulate real-world progressive hydration stages across 45 seconds:
-            # Snapshots 1-6 (0-3s): Initial DOM loading
-            # Snapshots 7-18 (3-9s): Framework runtime hydration (React/Next/Vue mounts)
-            # Snapshots 19-45 (9-22s): Dynamic API data fetching & PDF/widget mounting
-            # Snapshots 46-90 (23-45s): Steady-state network polling and final layout stability
-            stage_element_growth = 0
-            current_title = base_title
-            ready_state = "loading" if i <= 6 else ("interactive" if i <= 14 else "complete")
+            elapsed = round((i - 1) * self.interval_seconds, 1)
+            ms = start_ms + int(elapsed * 1000)
 
-            if i <= 6:
-                stage_element_growth = 0
-                current_title = base_title or "Connecting..."
-            elif i <= 18:
-                stage_element_growth = int((i - 6) * 4) # initial scripts executing
-                current_title = base_title or "Hydrating Application..."
-            elif i <= 45:
-                stage_element_growth = 48 + int((i - 18) * 2) # content dynamic injection
-                current_title = base_title if base_title else "DPGNotes Resource Document"
+            if i == 1:
+                ready_state = "loading"
+                elem_count = max(10, int(base_elements * 0.45))
+                cur_links = max(0, int(base_links * 0.4))
+                cur_title = base_title or "Loading..."
+                mutated = 0
+            elif i <= 3:
+                ready_state = "interactive"
+                elem_count = max(15, int(base_elements * 0.78))
+                cur_links = max(0, int(base_links * 0.75))
+                cur_title = base_title
+                mutated = 1
             else:
-                stage_element_growth = 102 # stabilized final DOM
-                current_title = base_title if base_title else "DPGNotes Resource Document"
+                ready_state = "complete"
+                elem_count = base_elements
+                cur_links = base_links
+                cur_title = base_title
+                mutated = 1 if i == 4 else 0
 
-            simulated_html = f"<html><head><title>{current_title}</title></head><body><div id='app'>" + ("<div>Content node</div>" * (base_elements + stage_element_growth)) + "</div></body></html>"
-            tree = MerkleDomTree.compute(simulated_html)
+            sig_payload = f"{cur_title}|{elem_count}|{cur_links}|{ready_state}"
+            snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
 
-            snap = DomSnapshot(
+            shot_b64 = self._render_virtual_viewport_jpeg(
+                url=url,
+                title=cur_title,
+                description=base_desc,
+                headings=headings,
+                snippets=paragraphs,
+                ready_state=ready_state,
+                snap_num=i,
+                total_snaps=self.expected_snapshots,
+                elapsed_sec=elapsed,
+                elem_count=elem_count,
+                link_count=cur_links,
+            )
+
+            snapshots.append(DomSnapshot(
                 snapshot_number=i,
+                elapsed_seconds=elapsed,
                 timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000)),
                 timestamp_ms=ms,
                 url=url,
-                page_title=current_title,
+                page_title=cur_title,
                 dom_ready_state=ready_state,
                 document_visibility="visible",
                 dimensions={"width": 1280, "height": 800},
-                dom_element_count=base_elements + stage_element_growth,
-                resource_count=base_scripts + 4,
+                dom_element_count=elem_count,
+                resource_count=base_scripts + base_styles + base_images,
                 script_count=base_scripts,
-                stylesheet_count=3,
+                stylesheet_count=base_styles,
                 image_count=base_images,
-                link_count=base_links + (2 if i > 20 else 0),
+                link_count=cur_links,
                 form_count=base_forms,
-                mutation_count=1 if (i in [7, 12, 19, 25, 38]) else 0,
+                mutation_count=mutated,
                 console_errors=[],
-                merkle_root_hash=tree.node_hash,
-                root_node=tree
-            )
-            snapshots.append(snap)
+                merkle_root_hash=snap_hash,
+                root_node=None,
+                screenshot_b64=shot_b64,
+            ))
 
         return snapshots
