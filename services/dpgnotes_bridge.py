@@ -317,25 +317,44 @@ def _fs_query_audits(uid: str, id_token: str) -> List[Dict[str, Any]]:
             return []
         items = resp.json() if isinstance(resp.json(), list) else []
         rows: List[Dict[str, Any]] = []
+        seen_slugs = set()
         for entry in items:
             doc_obj = entry.get("document")
             if not doc_obj:
                 continue
             d = _parse_fs_doc(doc_obj)
+            raw_json_str = d.get("rawJson")
+            parsed_raw = None
+            if isinstance(raw_json_str, str) and raw_json_str.strip():
+                try:
+                    parsed_raw = json.loads(raw_json_str)
+                except Exception:
+                    parsed_raw = None
+
+            snap_data = (parsed_raw.get("data") if isinstance(parsed_raw, dict) else None) or d.get("reportSnapshot")
+            slug = d.get("session_slug") or (parsed_raw.get("session_slug") if isinstance(parsed_raw, dict) else "") or ""
+            dedup_key = slug or d.get("_docId", "")
+            if dedup_key and dedup_key in seen_slugs:
+                continue
+            if dedup_key:
+                seen_slugs.add(dedup_key)
+
             rows.append({
                 "id": d.get("_docId", ""),
                 "auditId": d.get("_docId", ""),
-                "session_slug": d.get("session_slug", ""),
+                "session_slug": slug,
                 "action_id": d.get("action_id", ""),
                 "token_id": d.get("token_id", ""),
-                "url": d.get("url", ""),
-                "title": d.get("title", d.get("url", "Website Audit")),
-                "score": int(d.get("score") or 0),
-                "grade": d.get("grade", ""),
-                "audit_mode": d.get("audit_mode", "standard"),
-                "categoryScores": d.get("categoryScores"),
-                "reportSnapshot": d.get("reportSnapshot"),
-                "timestamp": int(d.get("timestamp") or int(time.time() * 1000)),
+                "url": d.get("url") or (parsed_raw.get("url") if isinstance(parsed_raw, dict) else "") or "",
+                "title": d.get("title") or (snap_data.get("metadata", {}).get("title") if isinstance(snap_data, dict) else "") or d.get("url", "Website Audit"),
+                "score": int(d.get("score") if d.get("score") is not None else ((parsed_raw.get("overall_score") if isinstance(parsed_raw, dict) else 0) or 0)),
+                "grade": d.get("grade") or (parsed_raw.get("overall_rating") if isinstance(parsed_raw, dict) else "") or "",
+                "audit_mode": d.get("audit_mode") or (snap_data.get("crawl_mode") if isinstance(snap_data, dict) else "standard") or "standard",
+                "categoryScores": d.get("categoryScores") or (snap_data.get("category_scores") if isinstance(snap_data, dict) else None),
+                "reportSnapshot": snap_data,
+                "rawJson": raw_json_str if isinstance(raw_json_str, str) else None,
+                "created_at": d.get("created_at") or (parsed_raw.get("created_at") if isinstance(parsed_raw, dict) else "") or "",
+                "timestamp": int(d.get("timestamp") or (parsed_raw.get("timestamp") if isinstance(parsed_raw, dict) else 0) or int(time.time() * 1000)),
                 "createdAtIso": d.get("createdAtIso", ""),
             })
         rows.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
@@ -614,62 +633,92 @@ def _handle_local_fallback(
         return 200, {"success": True, "audit": match}
 
     if clean_path == "api/url-analyzer/audits" and method == "POST":
+        import re as _re
         item = payload.get("audit") if isinstance(payload.get("audit"), dict) else payload
         if not item.get("url"):
             return 400, {"success": False, "error": "Audit URL is required."}
-        doc_id = f"ua_{uid[:8]}_{int(time.time() * 1000)}"
-        slug = str(item.get("session_slug") or "")
-        compact_snapshot = dict(item.get("reportSnapshot") or {})
-        compact_snapshot.pop("html_content", None)
+        slug = str(item.get("session_slug") or item.get("id") or f"ua_{int(time.time() * 1000)}").strip()
+        raw_doc_key = _re.sub(r"[^a-zA-Z0-9_-]", "_", f"{uid[:14]}_{slug}")[:120]
+        raw_json_str = item.get("rawJson")
+        if not isinstance(raw_json_str, str) or not raw_json_str.strip():
+            snapshot_data = dict(item.get("reportSnapshot") or item.get("data") or {})
+            snapshot_data.pop("html_content", None)
+            exact_idb_shape = {
+                "id": slug,
+                "session_slug": slug,
+                "url": str(item.get("url") or ""),
+                "slug": str(item.get("slug") or ""),
+                "timestamp": int(item.get("timestamp") or int(time.time() * 1000)),
+                "created_at": str(item.get("created_at") or ""),
+                "overall_score": int(item.get("score") or item.get("overall_score") or 0),
+                "overall_rating": str(item.get("grade") or item.get("overall_rating") or "Fair"),
+                "data": snapshot_data,
+            }
+            raw_json_str = json.dumps(exact_idb_shape, separators=(",", ":"))
+
         fields = {
             "uid": _to_fs_value(uid),
             "userEmail": _to_fs_value(session.get("email", "")),
             "userName": _to_fs_value(session.get("name", "")),
+            "id": _to_fs_value(slug),
             "session_slug": _to_fs_value(slug),
             "action_id": _to_fs_value(str(item.get("action_id") or "")),
             "token_id": _to_fs_value(str(item.get("token_id") or "")),
             "url": _to_fs_value(str(item.get("url") or "")),
             "title": _to_fs_value(str(item.get("title") or item.get("url") or "")),
-            "score": _to_fs_value(int(item.get("score") or 0)),
-            "grade": _to_fs_value(str(item.get("grade") or "")),
+            "score": _to_fs_value(int(item.get("score") if item.get("score") is not None else (item.get("overall_score") or 0))),
+            "grade": _to_fs_value(str(item.get("grade") or item.get("overall_rating") or "")),
             "audit_mode": _to_fs_value(str(item.get("audit_mode") or "standard")),
+            "created_at": _to_fs_value(str(item.get("created_at") or "")),
             "timestamp": _to_fs_value(int(item.get("timestamp") or int(time.time() * 1000))),
-            "reportSnapshot": _to_fs_value(compact_snapshot),
+            "rawJson": _to_fs_value(raw_json_str),
         }
         try:
-            requests.patch(
-                f"{FIRESTORE_DOC_BASE}/url_analyzer_audits/{doc_id}",
+            fs_resp = requests.patch(
+                f"{FIRESTORE_DOC_BASE}/url_analyzer_audits/{urllib.parse.quote(raw_doc_key)}",
                 json={"fields": fields},
                 headers={"Authorization": f"Bearer {fb_tok}"},
-                timeout=10,
+                timeout=12,
             )
-        except Exception:
-            pass
-        return 200, {"success": True, "auditId": doc_id}
+            if not fs_resp.ok:
+                return fs_resp.status_code, {"success": False, "error": f"Firestore sync returned {fs_resp.status_code}: {fs_resp.text[:180]}"}
+        except Exception as fs_exc:
+            return 502, {"success": False, "error": f"Firestore sync error: {fs_exc}"}
+        return 200, {"success": True, "auditId": raw_doc_key}
 
     if clean_path == "api/url-analyzer/audits/sync" and method == "POST":
         incoming = payload.get("audits") if isinstance(payload.get("audits"), list) else []
         existing = _fs_query_audits(uid, fb_tok)
-        existing_slugs = {a.get("session_slug") for a in existing if a.get("session_slug")}
+        existing_by_slug = {a.get("session_slug"): a for a in existing if a.get("session_slug")}
         migrated = 0
-        for item in incoming[:25]:
-            slug = str((item or {}).get("session_slug") or "")
-            if not (item or {}).get("url") or slug in existing_slugs:
+        for item in incoming[:35]:
+            slug = str((item or {}).get("session_slug") or (item or {}).get("id") or "")
+            if not (item or {}).get("url"):
                 continue
-            _handle_local_fallback("POST", "api/url-analyzer/audits", {"audit": item}, auth_header, None)
-            migrated += 1
+            prev = existing_by_slug.get(slug)
+            # Migrate new items OR upgrade legacy rows that lack lossless rawJson
+            if prev and prev.get("rawJson"):
+                continue
+            st, _ = _handle_local_fallback("POST", "api/url-analyzer/audits", {"audit": item}, auth_header, None)
+            if st == 200:
+                migrated += 1
         return 200, {"success": True, "migratedCount": migrated, "audits": _fs_query_audits(uid, fb_tok)}
 
     if clean_path.startswith("api/url-analyzer/audits/") and method == "DELETE":
-        target_id = clean_path.split("api/url-analyzer/audits/", 1)[1].strip("/")
-        try:
-            requests.delete(
-                f"{FIRESTORE_DOC_BASE}/url_analyzer_audits/{urllib.parse.quote(target_id)}",
-                headers={"Authorization": f"Bearer {fb_tok}"},
-                timeout=10,
-            )
-        except Exception:
-            pass
+        import re as _re
+        target_id = urllib.parse.unquote(clean_path.split("api/url-analyzer/audits/", 1)[1].strip("/"))
+        candidates = [target_id, _re.sub(r"[^a-zA-Z0-9_-]", "_", f"{uid[:14]}_{target_id}")[:120]]
+        for cand in candidates:
+            if not cand:
+                continue
+            try:
+                requests.delete(
+                    f"{FIRESTORE_DOC_BASE}/url_analyzer_audits/{urllib.parse.quote(cand)}",
+                    headers={"Authorization": f"Bearer {fb_tok}"},
+                    timeout=10,
+                )
+            except Exception:
+                pass
         return 200, {"success": True, "deletedId": target_id}
 
     if clean_path == "api/url-analyzer/audits/clear" and method == "POST":

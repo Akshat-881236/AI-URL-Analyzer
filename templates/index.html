@@ -473,7 +473,7 @@
           <!-- Rendered dynamically -->
         </div>
 
-        <!-- Live Page Load Preview (15 Snapshots every 4 Seconds) -->
+        <!-- Live Page Load Preview (15 Snapshots every 5 Seconds across 75s) -->
         <div class="card live-audit-card" id="liveAuditCard">
           <div class="card-header">
             <div class="card-title-group">
@@ -482,7 +482,7 @@
               </span>
               <div>
                 <h3 class="card-title">Live Page Load Preview</h3>
-                <span class="card-subtitle">15 visual snapshots captured every 4 seconds from initial page load</span>
+                <span class="card-subtitle">15 visual snapshots captured every 5 seconds across 75 seconds from initial page load</span>
               </div>
             </div>
             <div class="live-action-buttons">
@@ -509,7 +509,7 @@
                 <img id="snapScreenshotImg" class="virtual-screenshot-img hidden" alt="Live webpage capture preview">
                 <div class="virtual-screenshot-placeholder" id="snapScreenshotPlaceholder">
                   <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                  <p>Click <strong>Start Live Preview</strong> to capture 15 screenshots at 4-second intervals as the page loads.</p>
+                  <p>Click <strong>Start Live Preview</strong> to capture 15 screenshots at 5-second intervals over 75 seconds.</p>
                 </div>
               </div>
             </div>
@@ -521,15 +521,15 @@
                   <button type="button" class="ctrl-btn" id="btnPlayPauseScrubber" title="Play/Pause">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" id="playPauseIcon"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
                   </button>
-                  <button type="button" class="ctrl-btn" id="btnStepBack" title="Previous Snapshot (-4s)">
+                  <button type="button" class="ctrl-btn" id="btnStepBack" title="Previous Snapshot (-5s)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"></polygon><line x1="5" y1="19" x2="5" y2="5"></line></svg>
                   </button>
-                  <button type="button" class="ctrl-btn" id="btnStepForward" title="Next Snapshot (+4s)">
+                  <button type="button" class="ctrl-btn" id="btnStepForward" title="Next Snapshot (+5s)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
                   </button>
                 </div>
                 <div class="scrubber-timestamp-badge" id="snapshotTimestampIndicator">
-                  0.0s / 56.0s &bull; Snapshot 1 of 15
+                  5.0s / 75.0s &bull; Snapshot 1 of 15
                 </div>
                 <span class="badge-subtle" id="snapshotMutationBadge">Ready</span>
               </div>
@@ -567,7 +567,7 @@
 
             <div class="live-status-footer" id="liveAuditStatusNotice">
               <span class="dot-indicator green"></span>
-              <span id="liveAuditStatusText">Click "Start Live Preview" to watch how this page loads across 15 snapshots (4-second intervals).</span>
+              <span id="liveAuditStatusText">Click "Start Live Preview" to watch how this page loads across 15 snapshots (5-second intervals, 75s total).</span>
             </div>
           </div>
         </div>

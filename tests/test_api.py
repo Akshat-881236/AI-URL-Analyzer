@@ -382,9 +382,12 @@ def test_live_audit_15_snapshots_endpoint(mock_fetch, mock_validate, mock_pw, cl
     assert res.status_code == 200
     data = res.get_json()
     assert data["expected_snapshots"] == 15
-    assert data["interval_seconds"] == 4.0
+    assert data["interval_seconds"] == 5.0
+    assert data["audit_duration_seconds"] == 75
     assert data["captured_snapshots_count"] == 15
     assert len(data["snapshots"]) == 15
+    assert data["snapshots"][0]["elapsed_seconds"] == 5.0
+    assert data["snapshots"][-1]["elapsed_seconds"] == 75.0
     assert data["snapshots"][-1]["screenshot_b64"].startswith("data:image/jpeg;base64,")
 
     start_res = client.post("/api/live-audit/start", json={"url": "https://example.com"})
@@ -392,6 +395,26 @@ def test_live_audit_15_snapshots_endpoint(mock_fetch, mock_validate, mock_pw, cl
     start_data = start_res.get_json()
     assert start_data["status"] == "completed"
     assert len(start_data["snapshots"]) == 15
+
+    # Verify strict 5s-interval one-by-one Virtual Web Loader streaming up to 75s
+    stream_res = client.post("/api/live-audit/start", json={"url": "https://example.com", "stream_steps": True})
+    assert stream_res.status_code == 200
+    stream_data = stream_res.get_json()
+    assert stream_data["status"] == "streaming_steps"
+    assert len(stream_data["snapshots"]) == 1
+    assert stream_data["snapshots"][0]["elapsed_seconds"] == 5.0
+
+    step_15 = client.post("/api/live-audit/step", json={
+        "session_id": stream_data["session_id"],
+        "url": "https://example.com",
+        "step": 15,
+    })
+    assert step_15.status_code == 200
+    s15 = step_15.get_json()
+    assert s15["status"] == "completed"
+    assert s15["observation_seconds"] == 75
+    assert s15["snapshot"]["elapsed_seconds"] == 75.0
+    assert s15["snapshot"]["screenshot_b64"].startswith("data:image/jpeg;base64,")
 
 
 def test_history_route_and_header_button(client):

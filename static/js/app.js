@@ -84,7 +84,7 @@ document.addEventListener("DOMContentLoaded", () => {
     async saveAudit(auditData) {
       try {
         const db = await this.open();
-        if (!db) return false;
+        if (!db) return null;
         const tx = db.transaction(this.STORE_NAME, "readwrite");
         const store = tx.objectStore(this.STORE_NAME);
 
@@ -103,11 +103,26 @@ document.addEventListener("DOMContentLoaded", () => {
         };
         store.put(record);
         return new Promise((resolve) => {
+          tx.oncomplete = () => resolve(record);
+          tx.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        console.warn("IndexedDB save warning:", e);
+        return null;
+      }
+    },
+
+    async upsertRecord(record) {
+      try {
+        const db = await this.open();
+        if (!db || !record || !record.id) return false;
+        const tx = db.transaction(this.STORE_NAME, "readwrite");
+        tx.objectStore(this.STORE_NAME).put(record);
+        return new Promise((resolve) => {
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
         });
       } catch (e) {
-        console.warn("IndexedDB save warning:", e);
         return false;
       }
     },
@@ -702,16 +717,20 @@ document.addEventListener("DOMContentLoaded", () => {
       const localList = await AuditHistoryDB.getAllAudits();
       if (Array.isArray(localList) && localList.length > 0) {
         const mapped = localList.map((s) => ({
+          id: s.id || s.session_slug,
           session_slug: s.session_slug || s.id,
           action_id: s.data?.routing?.action_id || "",
           token_id: s.data?.routing?.token_id || "",
           url: s.url || s.final_url || "",
+          slug: s.slug || s.data?.routing?.slug || "",
           title: s.data?.metadata?.title || s.url || "",
           score: Number(s.overall_score || 0),
-          grade: s.overall_rating || "",
+          overall_score: Number(s.overall_score || 0),
+          grade: s.overall_rating || "Fair",
+          overall_rating: s.overall_rating || "Fair",
           audit_mode: s.data?.crawl_mode || (s.data?.site_architecture ? "deep" : "standard"),
-          categoryScores: s.data?.category_scores || null,
-          reportSnapshot: s.data || null,
+          created_at: s.created_at || new Date(Number(s.timestamp || Date.now())).toLocaleString(),
+          rawJson: JSON.stringify(s),
           timestamp: Number(s.timestamp || Date.now())
         }));
         await dpgProxyFetch("api/url-analyzer/audits/sync", {
@@ -1100,27 +1119,45 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       updateQuotaAndAuthUI();
 
-      // 3. Persist locally and to DPGNotes Firestore if signed in
-      await AuditHistoryDB.saveAudit(data);
+      // 3. First persist exact JSON record in IndexedDB, then mirror exact raw JSON to DPGNotes Firestore
+      const savedRecord = await AuditHistoryDB.saveAudit(data);
       if (dpgSessionToken) {
-        await dpgProxyFetch("api/url-analyzer/audits", {
+        const cloudRecord = savedRecord || {
+          id: data.routing?.session_slug || data.session_id,
+          session_slug: data.routing?.session_slug || data.session_id,
+          url: data.summary?.final_url || url,
+          slug: data.routing?.slug || "",
+          timestamp: Date.now(),
+          created_at: new Date().toLocaleString(),
+          overall_score: Number(data.summary?.overall_score || 0),
+          overall_rating: data.summary?.overall_rating || "Fair",
+          data: data
+        };
+        const syncRes = await dpgProxyFetch("api/url-analyzer/audits", {
           method: "POST",
           body: JSON.stringify({
             audit: {
-              session_slug: data.routing?.session_slug,
-              action_id: data.routing?.action_id,
-              token_id: data.routing?.token_id,
-              url: data.summary?.final_url || url,
-              title: data.metadata?.title || url,
-              score: Number(data.summary?.overall_score || 0),
-              grade: data.summary?.overall_rating || "",
+              id: cloudRecord.id,
+              session_slug: cloudRecord.session_slug,
+              action_id: data.routing?.action_id || "",
+              token_id: data.routing?.token_id || "",
+              url: cloudRecord.url,
+              slug: cloudRecord.slug,
+              title: data.metadata?.title || cloudRecord.url,
+              score: Number(cloudRecord.overall_score || 0),
+              overall_score: Number(cloudRecord.overall_score || 0),
+              grade: cloudRecord.overall_rating || "Fair",
+              overall_rating: cloudRecord.overall_rating || "Fair",
               audit_mode: crawlMode,
-              categoryScores: data.category_scores || null,
-              reportSnapshot: data,
-              timestamp: Date.now()
+              created_at: cloudRecord.created_at,
+              timestamp: cloudRecord.timestamp,
+              rawJson: JSON.stringify(cloudRecord)
             }
           })
-        }).catch(() => {});
+        }).catch(() => ({ ok: false }));
+        if (!syncRes.ok) {
+          console.warn("Cloud history sync deferred:", syncRes.data?.error || syncRes.status);
+        }
       }
       await syncHistoryButtonVisibility();
 
@@ -2261,7 +2298,7 @@ document.addEventListener("DOMContentLoaded", () => {
   let livePollTimer = null;
 
   /**
-   * Live Page Load Preview Initializer (15 Snapshots every 4 Seconds)
+   * Live Page Load Preview Initializer (15 Snapshots every 5 Seconds across 75 Seconds strictly)
    */
   function initLiveAuditSection(url) {
     if (!url) return;
@@ -2289,7 +2326,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const notice = document.getElementById("liveAuditStatusNotice");
     if (notice) {
-      notice.innerHTML = `<span class="dot-indicator green"></span><span>Click "Start Live Preview" to watch how this page loads across 15 snapshots (4-second intervals).</span>`;
+      notice.innerHTML = `<span class="dot-indicator green"></span><span>Click "Start Live Preview" to watch how this page loads across 15 snapshots (5-second intervals, 75s total).</span>`;
     }
   }
 
@@ -2300,7 +2337,7 @@ document.addEventListener("DOMContentLoaded", () => {
     liveSnapshots.forEach((snap, idx) => {
       const seg = document.createElement("div");
       seg.className = `timeline-tick-seg ${snap.mutation_count > 0 ? "mutated" : ""} ${idx === currentSnapIndex ? "active" : ""}`;
-      const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : (idx * 4).toFixed(1);
+      const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : ((idx + 1) * 5).toFixed(1);
       seg.title = `Snapshot #${snap.snapshot_number} (${sec}s): ${snap.page_title}`;
       seg.addEventListener("click", () => {
         pausePlayback();
@@ -2311,7 +2348,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   /**
-   * Trigger Live Preview Session (15 Snapshots @ 4s intervals with backend screenshot capture)
+   * Trigger Live Preview Session (15 Snapshots @ 5s intervals across 75s strictly)
    */
   async function runLiveAuditSession() {
     if (!currentAuditData || !currentAuditData.summary?.final_url) {
@@ -2331,10 +2368,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const notice = document.getElementById("liveAuditStatusNotice");
     const statusBadge = document.getElementById("livePreviewStatusBadge");
 
+    if (livePollTimer) {
+      clearInterval(livePollTimer);
+      livePollTimer = null;
+    }
+    liveSnapshots = [];
+    currentSnapIndex = 0;
+
     if (btn) btn.disabled = true;
     if (statusBadge) statusBadge.textContent = "Capturing...";
     if (notice) {
-      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Loading page in a virtual browser and capturing 15 snapshots every 4 seconds...</span>`;
+      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Starting backend Virtual Web Loader for 15 snapshots (5s per snapshot, 75s total)...</span>`;
     }
 
     try {
@@ -2344,7 +2388,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch("/api/live-audit/start", {
         method: "POST",
         headers,
-        body: JSON.stringify({ url: targetUrl, session_id: currentAuditData.session_id })
+        body: JSON.stringify({
+          url: targetUrl,
+          session_id: currentAuditData.session_id,
+          stream_steps: true
+        })
       });
 
       if (!res.ok) {
@@ -2371,18 +2419,77 @@ document.addEventListener("DOMContentLoaded", () => {
         startPlayback();
         if (statusBadge) statusBadge.textContent = "Completed";
         if (notice) {
-          notice.innerHTML = `<span class="dot-indicator green"></span><span>Preview ready: ${liveSnapshots.length} snapshots captured across 56 seconds (4s intervals).</span>`;
+          notice.innerHTML = `<span class="dot-indicator green"></span><span>Preview ready: ${liveSnapshots.length} snapshots captured across 75 seconds (5s intervals).</span>`;
         }
         if (btn) btn.disabled = false;
         showToast("Live preview captured successfully!");
         return;
       }
 
-      // Progressive background browser streaming
       const liveSessionId = startData.session_id;
-      let lastRenderedCount = 0;
 
-      if (livePollTimer) clearInterval(livePollTimer);
+      // Mode 1: Serverless 5s step-by-step Virtual Web Loader streaming (strictly 15 x 5s = 75s)
+      if (startData.status === "streaming_steps") {
+        liveSnapshots = Array.isArray(startData.snapshots) ? [...startData.snapshots] : [];
+        if (liveSnapshotScrubber) liveSnapshotScrubber.max = 14;
+        if (liveSnapshots.length > 0) {
+          refreshTimelineTicks();
+          seekSnapshot(0);
+          if (notice) {
+            notice.innerHTML = `<span class="dot-indicator amber"></span><span>Backend Virtual Web Loader: Snapshot 1 of 15 captured (5.0s / 75.0s)...</span>`;
+          }
+        }
+
+        let nextStep = liveSnapshots.length + 1;
+        livePollTimer = setInterval(async () => {
+          const stepToFetch = nextStep;
+          if (stepToFetch > 15) {
+            clearInterval(livePollTimer);
+            livePollTimer = null;
+            return;
+          }
+          nextStep += 1;
+          try {
+            const stepRes = await fetch("/api/live-audit/step", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                session_id: liveSessionId,
+                url: targetUrl,
+                step: stepToFetch
+              })
+            });
+            if (!stepRes.ok) return;
+            const stepData = await stepRes.json();
+            if (stepData.snapshot) {
+              liveSnapshots.push(stepData.snapshot);
+              if (liveSnapshotScrubber) {
+                liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
+              }
+              refreshTimelineTicks();
+              seekSnapshot(liveSnapshots.length - 1);
+              const elapsedSec = (stepToFetch * 5).toFixed(1);
+              if (notice) {
+                notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${stepToFetch} of 15 (${elapsedSec}s / 75.0s)...</span>`;
+              }
+            }
+            if (stepToFetch >= 15 || stepData.status === "completed") {
+              clearInterval(livePollTimer);
+              livePollTimer = null;
+              if (statusBadge) statusBadge.textContent = "Completed";
+              if (notice) {
+                notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (5s intervals, 75s total) are ready to replay.</span>`;
+              }
+              if (btn) btn.disabled = false;
+              showToast("All 15 live snapshots (75s) captured!");
+            }
+          } catch (_) {}
+        }, 5000);
+        return;
+      }
+
+      // Mode 2: Real Playwright Virtual Browser background thread streaming
+      let lastRenderedCount = 0;
       livePollTimer = setInterval(async () => {
         try {
           const pollRes = await fetch(`/api/live-audit/status/${encodeURIComponent(liveSessionId)}`);
@@ -2398,8 +2505,9 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             refreshTimelineTicks();
             seekSnapshot(liveSnapshots.length - 1);
+            const curSec = incoming[incoming.length - 1]?.elapsed_seconds ?? (liveSnapshots.length * 5);
             if (notice) {
-              notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${liveSnapshots.length} of 15 (${((liveSnapshots.length - 1) * 4).toFixed(0)}s)...</span>`;
+              notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${liveSnapshots.length} of 15 (${Number(curSec).toFixed(0)}s / 75s)...</span>`;
             }
           }
 
@@ -2413,7 +2521,7 @@ document.addEventListener("DOMContentLoaded", () => {
             refreshTimelineTicks();
             if (statusBadge) statusBadge.textContent = "Completed";
             if (notice) {
-              notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (4s intervals) are ready to replay.</span>`;
+              notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (5s intervals, 75s total) are ready to replay.</span>`;
             }
             if (btn) btn.disabled = false;
             showToast("All 15 live snapshots captured!");
@@ -2445,12 +2553,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     if (liveSnapshotScrubber) liveSnapshotScrubber.value = idx;
 
-    const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : (idx * 4).toFixed(1);
-    const totalCount = liveSnapshots.length || 15;
+    const sec = snap.elapsed_seconds !== undefined ? Number(snap.elapsed_seconds).toFixed(1) : ((idx + 1) * 5).toFixed(1);
+    const totalCount = Math.max(15, liveSnapshots.length || 15);
 
     const timeIndicator = document.getElementById("snapshotTimestampIndicator");
     if (timeIndicator) {
-      timeIndicator.textContent = `${sec}s / 56.0s \u2022 Snapshot ${idx + 1} of ${totalCount}`;
+      timeIndicator.textContent = `${sec}s / 75.0s \u2022 Snapshot ${idx + 1} of ${totalCount}`;
     }
 
     // Show backend-captured virtual screenshot
@@ -2576,26 +2684,67 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function getCombinedHistoryRecords() {
+    const localList = await AuditHistoryDB.getAllAudits();
+    const mergedMap = new Map();
+
     if (dpgSessionToken) {
       const { ok, data } = await dpgProxyFetch("api/url-analyzer/audits", { method: "GET" });
       if (ok && Array.isArray(data.audits)) {
-        return data.audits.map((a) => ({
-          id: a.id || a.session_slug,
-          cloudId: a.id,
-          session_slug: a.session_slug,
-          url: a.url,
-          created_at: a.timestamp ? new Date(a.timestamp).toLocaleString() : "Cloud Synced",
-          overall_score: a.score || 0,
-          overall_rating: a.grade || "Rated",
-          data: a.reportSnapshot || null
-        }));
+        for (const a of data.audits) {
+          let parsedRaw = null;
+          if (typeof a.rawJson === "string" && a.rawJson.trim()) {
+            try { parsedRaw = JSON.parse(a.rawJson); } catch (_) { parsedRaw = null; }
+          }
+          const sessionSlug = (parsedRaw && (parsedRaw.session_slug || parsedRaw.id)) || a.session_slug || a.id;
+          const rec = {
+            id: sessionSlug,
+            cloudId: a.id || a.auditId,
+            session_slug: sessionSlug,
+            url: (parsedRaw && parsedRaw.url) || a.url,
+            slug: (parsedRaw && parsedRaw.slug) || "",
+            title: a.title || (parsedRaw && parsedRaw.data?.metadata?.title) || a.url,
+            timestamp: Number((parsedRaw && parsedRaw.timestamp) || a.timestamp || Date.now()),
+            created_at: (parsedRaw && parsedRaw.created_at) || a.created_at || (a.timestamp ? new Date(a.timestamp).toLocaleString() : "Synced"),
+            overall_score: Number(parsedRaw?.overall_score ?? a.score ?? 0),
+            overall_rating: (parsedRaw && parsedRaw.overall_rating) || a.grade || "Rated",
+            data: (parsedRaw && parsedRaw.data) || a.reportSnapshot || null
+          };
+          if (rec.data) {
+            await AuditHistoryDB.upsertRecord({
+              id: rec.id,
+              session_slug: rec.session_slug,
+              url: rec.url,
+              slug: rec.slug,
+              timestamp: rec.timestamp,
+              created_at: rec.created_at,
+              overall_score: rec.overall_score,
+              overall_rating: rec.overall_rating,
+              data: rec.data
+            });
+          }
+          const key = rec.session_slug || rec.id;
+          if (key && !mergedMap.has(key)) mergedMap.set(key, rec);
+        }
       }
     }
-    return await AuditHistoryDB.getAllAudits();
+
+    for (const s of localList || []) {
+      const key = s.session_slug || s.id;
+      if (key && !mergedMap.has(key)) {
+        mergedMap.set(key, {
+          ...s,
+          title: s.data?.metadata?.title || s.url
+        });
+      }
+    }
+
+    const finalList = Array.from(mergedMap.values());
+    finalList.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    return finalList;
   }
 
   /**
-   * Audit History Modal (DPGNotes Cloud Firestore when signed in, IndexedDB for Guests)
+   * Audit History Modal (Responsive Visual Card View with Cloud Firestore Sync)
    */
   async function openHistoryModal() {
     if (!historyModal || !historyListContainer) return;
@@ -2615,52 +2764,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const item = document.createElement("div");
         item.className = "history-item";
 
-        const left = document.createElement("div");
-        const urlEl = document.createElement("div");
-        urlEl.className = "hist-url";
-        urlEl.textContent = s.url || s.final_url || s.submitted_url;
+        const rawUrl = s.url || s.final_url || s.submitted_url || "https://example.com";
+        let host = rawUrl;
+        try { host = new URL(rawUrl).hostname; } catch (_) {}
 
-        const metaEl = document.createElement("div");
-        metaEl.className = "hist-meta";
-        metaEl.textContent = `Checked: ${s.created_at || "Recent"} \u2022 Score: ${s.overall_score || 0}/100 (${s.overall_rating || "Rated"})`;
+        const scoreVal = Number(s.overall_score || 0);
+        const scoreTier = scoreVal >= 80 ? "good" : (scoreVal >= 50 ? "fair" : "poor");
+        const modeText = (s.data?.crawl_mode === "deep" || s.data?.site_architecture) ? "Full Review" : "Quick Check";
 
-        left.appendChild(urlEl);
-        left.appendChild(metaEl);
-
-        const actionsWrap = document.createElement("div");
-        actionsWrap.className = "history-item-actions";
-
-        const scoreEl = document.createElement("div");
-        scoreEl.className = "hist-score";
-        scoreEl.textContent = `${s.overall_score || 0}/100`;
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "btn-hist-delete";
-        delBtn.title = "Delete this audit record";
-        delBtn.textContent = "Delete";
-        delBtn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          const ok = await CustomModal.confirm("Delete Audit", `Remove saved audit for ${urlEl.textContent}?`);
-          if (!ok) return;
-          if (dpgSessionToken && (s.cloudId || s.session_slug)) {
-            await dpgProxyFetch(`api/url-analyzer/audits/${encodeURIComponent(s.cloudId || s.session_slug)}`, { method: "DELETE" });
-          }
-          if (s.session_slug || s.id) {
-            await AuditHistoryDB.deleteAudit(s.session_slug || s.id);
-          }
-          await syncHistoryButtonVisibility();
-          await openHistoryModal();
-          showToast("Audit deleted.");
-        });
-
-        actionsWrap.appendChild(scoreEl);
-        actionsWrap.appendChild(delBtn);
-
-        item.appendChild(left);
-        item.appendChild(actionsWrap);
-
-        item.addEventListener("click", () => {
+        const openAuditRecord = () => {
           historyModal.classList.add("hidden");
           const noticeBanner = document.getElementById("invalidKeyBanner");
           if (noticeBanner) noticeBanner.remove();
@@ -2676,10 +2788,93 @@ document.addEventListener("DOMContentLoaded", () => {
             resultsDashboard.scrollIntoView({ behavior: "smooth", block: "start" });
             showToast("Saved report opened.");
           } else {
-            urlInput.value = s.url || s.final_url;
+            urlInput.value = rawUrl;
             runAudit(urlInput.value);
           }
+        };
+
+        const cardTop = document.createElement("div");
+        cardTop.className = "hist-card-top";
+
+        const badgesLeft = document.createElement("div");
+        badgesLeft.className = "hist-badges-row";
+
+        const domainChip = document.createElement("span");
+        domainChip.className = "hist-domain-chip";
+        domainChip.textContent = host;
+
+        const modeChip = document.createElement("span");
+        modeChip.className = "hist-mode-chip";
+        modeChip.textContent = modeText;
+
+        badgesLeft.appendChild(domainChip);
+        badgesLeft.appendChild(modeChip);
+
+        const scoreEl = document.createElement("span");
+        scoreEl.className = `hist-score ${scoreTier}`;
+        scoreEl.textContent = `${scoreVal}/100`;
+
+        cardTop.appendChild(badgesLeft);
+        cardTop.appendChild(scoreEl);
+
+        const titleEl = document.createElement("div");
+        titleEl.className = "hist-title-line";
+        titleEl.textContent = s.title && s.title !== rawUrl ? s.title : host;
+
+        const urlEl = document.createElement("div");
+        urlEl.className = "hist-url";
+        urlEl.textContent = rawUrl;
+
+        const cardBottom = document.createElement("div");
+        cardBottom.className = "hist-card-bottom";
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "hist-meta";
+        metaEl.textContent = `${s.created_at || "Recent"} \u2022 ${s.overall_rating || "Rated"}`;
+
+        const actionsWrap = document.createElement("div");
+        actionsWrap.className = "history-item-actions";
+
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "btn-hist-open";
+        openBtn.textContent = "Open";
+        openBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openAuditRecord();
         });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-hist-delete";
+        delBtn.title = "Delete this audit record";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const ok = await CustomModal.confirm("Delete Audit", `Remove saved audit for ${host}?`);
+          if (!ok) return;
+          if (dpgSessionToken && (s.cloudId || s.session_slug)) {
+            await dpgProxyFetch(`api/url-analyzer/audits/${encodeURIComponent(s.cloudId || s.session_slug)}`, { method: "DELETE" });
+          }
+          if (s.session_slug || s.id) {
+            await AuditHistoryDB.deleteAudit(s.session_slug || s.id);
+          }
+          await syncHistoryButtonVisibility();
+          await openHistoryModal();
+          showToast("Audit deleted.");
+        });
+
+        actionsWrap.appendChild(openBtn);
+        actionsWrap.appendChild(delBtn);
+
+        cardBottom.appendChild(metaEl);
+        cardBottom.appendChild(actionsWrap);
+
+        item.appendChild(cardTop);
+        item.appendChild(titleEl);
+        item.appendChild(urlEl);
+        item.appendChild(cardBottom);
+        item.addEventListener("click", openAuditRecord);
 
         historyListContainer.appendChild(item);
       });
@@ -2758,8 +2953,16 @@ document.addEventListener("DOMContentLoaded", () => {
       let cached = await AuditHistoryDB.getAudit(sessionSlug);
       if (!cached && dpgSessionToken) {
         const res = await dpgProxyFetch(`api/url-analyzer/audits/by-slug?slug=${encodeURIComponent(sessionSlug)}`, { method: "GET" });
-        if (res.ok && res.data?.audit?.reportSnapshot) {
-          cached = res.data.audit.reportSnapshot;
+        const aud = res.ok && res.data?.audit ? res.data.audit : null;
+        if (aud) {
+          let parsedRaw = null;
+          if (typeof aud.rawJson === "string" && aud.rawJson.trim()) {
+            try { parsedRaw = JSON.parse(aud.rawJson); } catch (_) { parsedRaw = null; }
+          }
+          cached = (parsedRaw && parsedRaw.data) || aud.reportSnapshot || null;
+          if (cached && parsedRaw) {
+            await AuditHistoryDB.upsertRecord(parsedRaw);
+          }
         }
       }
       if (cached) {

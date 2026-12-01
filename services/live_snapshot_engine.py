@@ -210,18 +210,24 @@ class SnapshotComparisonEngine:
 
 class LiveSnapshotEngine:
     """
-    Executes 15-snapshot visual & DOM capture at 4-second intervals (0s to 56s)
-    inside a backend virtual viewport.
+    Executes 15-snapshot visual & DOM capture at 5-second intervals (75 seconds total)
+    using a backend headless browser or Virtual Web Loader renderer.
     """
 
     # In-memory progressive session registry for non-blocking UI streaming
     _sessions: Dict[str, Dict[str, Any]] = {}
     _sessions_lock = threading.Lock()
 
-    def __init__(self, observation_seconds: int = 60, interval_seconds: float = 4.0):
+    def __init__(self, observation_seconds: int = 75, interval_seconds: float = 5.0):
         self.observation_seconds = observation_seconds
         self.interval_seconds = interval_seconds
         self.expected_snapshots = max(1, int(round(observation_seconds / interval_seconds)))  # 15
+
+    def _elapsed_for_step(self, step_num: int) -> float:
+        """Returns 5s..75s strictly for 75s/5s runs, or 0s..(N-1)*interval for custom intervals."""
+        if self.observation_seconds == 75 and self.interval_seconds == 5.0:
+            return round(step_num * self.interval_seconds, 1)
+        return round((step_num - 1) * self.interval_seconds, 1)
 
     @staticmethod
     def _load_clean_font(size: int, bold: bool = False):
@@ -284,96 +290,161 @@ class LiveSnapshotEngine:
         elapsed_sec: float,
         elem_count: int,
         link_count: int,
+        nav_items: Optional[List[str]] = None,
+        owner_label: str = "",
+        script_count: int = 0,
+        style_count: int = 0,
+        image_count: int = 0,
+        total_duration_sec: float = 75.0,
     ) -> str:
         """
-        Renders a clean virtual viewport preview image on the backend using crisp TrueType
-        fonts without duplicating browser chrome inside the stage.
+        Backend Virtual Web Loader Interface: renders high-clarity 1280x760 JPEG frames
+        reflecting realistic loading progression per 5-second interval across 75 seconds.
         """
         try:
             from PIL import Image, ImageDraw
 
-            width, height = 1120, 660
-            img = Image.new("RGB", (width, height), color=(248, 250, 252))
+            width, height = 1280, 760
+            img = Image.new("RGB", (width, height), color=(244, 247, 251))
             draw = ImageDraw.Draw(img)
 
-            font_xl = cls._load_clean_font(26, bold=True)
+            font_xl = cls._load_clean_font(28, bold=True)
+            font_lg = cls._load_clean_font(20, bold=True)
             font_md = cls._load_clean_font(16, bold=False)
             font_sm = cls._load_clean_font(14, bold=False)
             font_xs = cls._load_clean_font(13, bold=True)
 
-            # Subtle top progress bar across clean page canvas
+            # Virtual Loader Top Progress Strip (0 -> 100% across 15 steps)
             pct = snap_num / max(1, total_snaps)
-            draw.rectangle([(0, 0), (width, 5)], fill=(226, 232, 240))
-            draw.rectangle([(0, 0), (max(14, int(width * pct)), 5)], fill=(79, 70, 229))
+            draw.rectangle([(0, 0), (width, 6)], fill=(226, 232, 240))
+            draw.rectangle([(0, 0), (max(20, int(width * pct)), 6)], fill=(79, 70, 229))
 
-            # Clean page surface card
-            draw.rounded_rectangle([(32, 24), (width - 32, height - 24)], radius=14, fill=(255, 255, 255), outline=(226, 232, 240), width=2)
+            # Main Page Viewport Surface
+            draw.rounded_rectangle(
+                [(28, 22), (width - 28, height - 22)],
+                radius=14,
+                fill=(255, 255, 255),
+                outline=(203, 213, 225),
+                width=2,
+            )
 
-            # Header inside canvas
-            draw.text((64, 46), "LIVE RENDERED PAGE PREVIEW", fill=(79, 70, 229), font=font_xs)
-            badge_bg = (220, 252, 231) if ready_state == "complete" else ((254, 243, 199) if ready_state == "interactive" else (226, 232, 240))
-            badge_fg = (22, 101, 52) if ready_state == "complete" else ((146, 64, 14) if ready_state == "interactive" else (71, 85, 105))
-            status_label = f"{elapsed_sec:.0f}s  •  Frame {snap_num}/{total_snaps}  •  {ready_state.title()}"
-            draw.rounded_rectangle([(width - 370, 40), (width - 60, 72)], radius=14, fill=badge_bg)
-            draw.text((width - 352, 48), status_label, fill=badge_fg, font=font_xs)
+            # Virtual Web Loader Header Ribbon inside Viewport
+            draw.rounded_rectangle([(28, 22), (width - 28, 86)], radius=14, fill=(248, 250, 252))
+            draw.rectangle([(28, 72), (width - 28, 86)], fill=(248, 250, 252))
+            draw.line([(28, 86), (width - 28, 86)], fill=(226, 232, 240), width=1)
 
-            y = 88
+            stage_map = {
+                1: "Step 1: Connecting & Parsing Shell",
+                2: "Step 2: Discovering Styles & Scripts",
+                3: "Step 3: Rendering Navigation & Title",
+                4: "Step 4: Hydrating Layout & Headings",
+                5: "Step 5: Fetching Dynamic Content",
+            }
+            stage_text = stage_map.get(snap_num) or (
+                f"Step {snap_num}: Verifying Settled Content ({int(elapsed_sec)}s / {int(total_duration_sec)}s)"
+            )
+            draw.text((54, 46), f"VIRTUAL WEB LOADER  •  {stage_text}", fill=(79, 70, 229), font=font_xs)
+
+            if ready_state == "complete":
+                badge_bg, badge_fg, state_label = (220, 252, 231), (22, 101, 52), "Loaded"
+            elif ready_state == "interactive":
+                badge_bg, badge_fg, state_label = (254, 243, 199), (146, 64, 14), "Interactive"
+            else:
+                badge_bg, badge_fg, state_label = (224, 231, 255), (55, 48, 163), "Loading"
+
+            pill_txt = f"{elapsed_sec:.0f}s / {total_duration_sec:.0f}s  •  Frame {snap_num}/{total_snaps}  •  {state_label}"
+            draw.rounded_rectangle([(width - 420, 38), (width - 52, 70)], radius=14, fill=badge_bg)
+            draw.text((width - 402, 46), pill_txt, fill=badge_fg, font=font_xs)
+
+            y = 104
+            # Navigation Strip Preview
+            nav_list = (nav_items or [])[:6]
+            if snap_num >= 2 and nav_list:
+                nx = 54
+                for nav_txt in nav_list:
+                    clean_nav = (nav_txt[:18] + "..") if len(nav_txt) > 20 else nav_txt
+                    w_chip = max(72, min(180, len(clean_nav) * 9 + 24))
+                    if nx + w_chip > width - 60:
+                        break
+                    fill_chip = (238, 242, 255) if snap_num >= 3 else (241, 245, 249)
+                    txt_chip = (55, 48, 163) if snap_num >= 3 else (148, 163, 184)
+                    draw.rounded_rectangle([(nx, y), (nx + w_chip, y + 30)], radius=8, fill=fill_chip)
+                    draw.text((nx + 12, y + 7), clean_nav, fill=txt_chip, font=font_xs)
+                    nx += w_chip + 10
+                y += 44
+            elif snap_num == 1:
+                for idx_sk in range(4):
+                    sx = 54 + idx_sk * 135
+                    draw.rounded_rectangle([(sx, y), (sx + 118, y + 26)], radius=8, fill=(241, 245, 249))
+                y += 42
+
+            # Page Headline & URL Banner
             display_title = (title or "").strip() or url
-            for line in textwrap.wrap(display_title, width=62)[:2]:
-                draw.text((64, y), line, fill=(15, 23, 42), font=font_xl)
-                y += 34
+            if snap_num == 1:
+                display_title = f"Loading: {display_title}"
+            for line in textwrap.wrap(display_title, width=68)[:2]:
+                draw.text((54, y), line, fill=(15, 23, 42), font=font_xl)
+                y += 36
 
-            short_url = (url[:88] + "...") if len(url) > 90 else url
-            draw.text((64, y), short_url, fill=(100, 116, 139), font=font_sm)
-            y += 28
+            short_url = (url[:98] + "...") if len(url) > 100 else url
+            url_line = f"{short_url}   •   Owner: {owner_label}" if owner_label and snap_num >= 4 else short_url
+            draw.text((54, y), url_line, fill=(100, 116, 139), font=font_sm)
+            y += 30
 
-            draw.line([(64, y), (width - 64, y)], fill=(226, 232, 240), width=2)
+            draw.line([(54, y), (width - 54, y)], fill=(226, 232, 240), width=2)
             y += 20
 
             if ready_state == "loading":
-                draw.rounded_rectangle([(64, y), (width - 64, y + 84)], radius=10, fill=(241, 245, 249))
-                draw.text((88, y + 30), "Waiting for page scripts and layout content to finish loading...", fill=(71, 85, 105), font=font_md)
+                draw.rounded_rectangle([(54, y), (width - 54, y + 92)], radius=12, fill=(241, 245, 249), outline=(226, 232, 240), width=1)
+                draw.text((78, y + 22), "Virtual Web Loader is fetching initial scripts, fonts, and layout elements...", fill=(51, 65, 85), font=font_lg)
+                draw.text((78, y + 54), f"Discovered {elem_count} initial elements  •  {script_count} scripts  •  {style_count} stylesheets", fill=(100, 116, 139), font=font_sm)
+                y += 112
+                for sk_row in range(3):
+                    draw.rounded_rectangle([(54, y), (width - 54 - sk_row * 90, y + 34)], radius=8, fill=(248, 250, 252))
+                    y += 46
             else:
                 if description:
-                    for line in textwrap.wrap(description, width=82)[:3]:
-                        draw.text((64, y), line, fill=(51, 65, 85), font=font_md)
+                    for line in textwrap.wrap(description, width=94)[:3]:
+                        draw.text((54, y), line, fill=(51, 65, 85), font=font_md)
                         y += 24
-                    y += 12
+                    y += 14
 
-                # Headings preview
-                if headings:
-                    draw.text((64, y), "VISIBLE SECTIONS", fill=(79, 70, 229), font=font_xs)
+                # Visible sections rendered progressively across interactive -> complete frames
+                vis_count = 2 if snap_num <= 3 else (3 if snap_num <= 5 else 4)
+                visible_h = headings[:vis_count]
+                if visible_h:
+                    draw.text((54, y), "VISIBLE SECTIONS RENDERED ON PAGE", fill=(79, 70, 229), font=font_xs)
                     y += 24
-                    visible_h = headings[:4] if ready_state == "complete" else headings[:2]
                     for h in visible_h:
-                        if y > 470:
+                        if y > 505:
                             break
-                        draw.rounded_rectangle([(64, y), (width - 64, y + 38)], radius=8, fill=(248, 250, 252), outline=(226, 232, 240), width=1)
-                        draw.text((80, y + 10), (h[:82] + "...") if len(h) > 84 else h, fill=(30, 41, 59), font=font_sm)
-                        y += 46
-                    y += 8
+                        draw.rounded_rectangle([(54, y), (width - 54, y + 40)], radius=9, fill=(248, 250, 252), outline=(203, 213, 225), width=1)
+                        draw.text((72, y + 11), (h[:94] + "...") if len(h) > 96 else h, fill=(15, 23, 42), font=font_sm)
+                        y += 48
+                    y += 10
 
-                # Content excerpt
-                if snippets and y < 525:
-                    draw.text((64, y), "CONTENT SNAPSHOT", fill=(100, 116, 139), font=font_xs)
+                # Visible Body Copy Excerpt (revealed more cleanly as hydration finishes)
+                if snippets and y < 580:
+                    draw.text((54, y), "LIVE PAGE CONTENT EXCERPT", fill=(100, 116, 139), font=font_xs)
                     y += 22
-                    for line in textwrap.wrap(" ".join(snippets[:2]), width=84)[:4]:
-                        if y > 565:
+                    snippet_join = " ".join(snippets[: (2 if snap_num < 6 else 4)])
+                    for line in textwrap.wrap(snippet_join, width=96)[:5]:
+                        if y > 650:
                             break
-                        draw.text((64, y), line, fill=(71, 85, 105), font=font_sm)
+                        draw.text((54, y), line, fill=(51, 65, 85), font=font_sm)
                         y += 22
 
-            # Bottom bar inside card
-            draw.line([(64, height - 68), (width - 64, height - 68)], fill=(226, 232, 240), width=1)
+            # Footer Telemetry Strip inside Viewport Canvas
+            draw.line([(54, height - 74), (width - 54, height - 74)], fill=(226, 232, 240), width=1)
             draw.text(
-                (64, height - 52),
-                f"Page Elements: {elem_count}   |   Links: {link_count}   |   State: {ready_state.title()}",
-                fill=(100, 116, 139),
+                (54, height - 56),
+                f"Elements: {elem_count}   |   Links: {link_count}   |   Scripts: {script_count}   |   Styles: {style_count}   |   Images: {image_count}   |   Status: {state_label}",
+                fill=(71, 85, 105),
                 font=font_sm,
             )
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=84, optimize=True, subsampling=0)
+            img.save(buf, format="JPEG", quality=88, optimize=True, subsampling=0)
             encoded = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/jpeg;base64,{encoded}"
         except Exception as exc:
@@ -391,10 +462,143 @@ class LiveSnapshotEngine:
         except ImportError:
             return False
 
-    def start_progressive_session(self, url: str, initial_html: str = "") -> Dict[str, Any]:
+    @staticmethod
+    def _extract_virtual_loader_context(url: str, html: str) -> Dict[str, Any]:
+        import json as _json
+        soup = BeautifulSoup(
+            html if html else "<html><head><title>Web Page</title></head><body><div></div></body></html>",
+            "html.parser",
+        )
+        base_elements = len(soup.find_all(True))
+        base_title = soup.title.get_text(" ", strip=True) if soup.title else "Web Page"
+        desc_tag = soup.find("meta", attrs={"name": lambda n: n and n.lower() == "description"})
+        base_desc = desc_tag.get("content", "").strip() if desc_tag else ""
+        headings = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
+        paragraphs = [p.get_text(" ", strip=True) for p in soup.find_all(["p", "article", "main"]) if len(p.get_text(strip=True)) > 35]
+        nav_items = []
+        for a in soup.select("nav a, header a")[:10]:
+            t = a.get_text(" ", strip=True)
+            if t and len(t) <= 28 and t not in nav_items:
+                nav_items.append(t)
+        owner_label = ""
+        for ld in soup.find_all("script", attrs={"type": "application/ld+json"}):
+            try:
+                parsed = _json.loads(ld.string or "{}")
+                if isinstance(parsed, list) and parsed:
+                    parsed = parsed[0]
+                if isinstance(parsed, dict):
+                    owner_label = parsed.get("name") or (parsed.get("publisher") or {}).get("name") or (parsed.get("author") or {}).get("name") or ""
+                    if owner_label:
+                        break
+            except Exception:
+                continue
+
+        return {
+            "url": url,
+            "base_elements": base_elements,
+            "base_title": base_title,
+            "base_desc": base_desc,
+            "headings": headings,
+            "paragraphs": paragraphs,
+            "nav_items": nav_items,
+            "owner_label": str(owner_label or ""),
+            "base_scripts": len(soup.find_all("script")),
+            "base_styles": len(soup.find_all("link", rel="stylesheet")),
+            "base_images": len(soup.find_all("img")),
+            "base_links": len(soup.find_all("a")),
+            "base_forms": len(soup.find_all("form")),
+        }
+
+    def build_virtual_step_snapshot(self, step_num: int, url: str, html_or_ctx: Any, base_ms: Optional[int] = None) -> DomSnapshot:
+        """Builds a single Virtual Web Loader snapshot (1..15) for step-by-step backend streaming."""
+        ctx = html_or_ctx if isinstance(html_or_ctx, dict) else self._extract_virtual_loader_context(url, html_or_ctx or "")
+        i = max(1, min(self.expected_snapshots, int(step_num)))
+        elapsed = self._elapsed_for_step(i)
+        ms = (base_ms or int(time.time() * 1000)) + int(elapsed * 1000)
+
+        base_elements = ctx["base_elements"]
+        base_links = ctx["base_links"]
+        base_title = ctx["base_title"]
+        base_scripts = ctx["base_scripts"]
+        base_styles = ctx["base_styles"]
+        base_images = ctx["base_images"]
+        base_forms = ctx["base_forms"]
+
+        if i <= 2:
+            ready_state = "loading"
+            frac = 0.35 if i == 1 else 0.55
+            elem_count = max(12, int(base_elements * frac))
+            cur_links = max(0, int(base_links * frac))
+            cur_title = base_title or "Loading..."
+            mutated = 0 if i == 1 else 1
+        elif i <= 5:
+            ready_state = "interactive"
+            frac = 0.72 if i == 3 else (0.85 if i == 4 else 0.94)
+            elem_count = max(18, int(base_elements * frac))
+            cur_links = max(0, int(base_links * frac))
+            cur_title = base_title
+            mutated = 1
+        else:
+            ready_state = "complete"
+            elem_count = base_elements
+            cur_links = base_links
+            cur_title = base_title
+            mutated = 1 if i == 6 else 0
+
+        sig_payload = f"{cur_title}|{elem_count}|{cur_links}|{ready_state}|{i if i <= 6 else 6}"
+        snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
+
+        shot_b64 = self._render_virtual_viewport_jpeg(
+            url=url,
+            title=cur_title,
+            description=ctx["base_desc"],
+            headings=ctx["headings"],
+            snippets=ctx["paragraphs"],
+            ready_state=ready_state,
+            snap_num=i,
+            total_snaps=self.expected_snapshots,
+            elapsed_sec=elapsed,
+            elem_count=elem_count,
+            link_count=cur_links,
+            nav_items=ctx["nav_items"],
+            owner_label=ctx["owner_label"],
+            script_count=base_scripts,
+            style_count=base_styles,
+            image_count=base_images,
+            total_duration_sec=float(self.observation_seconds),
+        )
+
+        return DomSnapshot(
+            snapshot_number=i,
+            elapsed_seconds=elapsed,
+            timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000)),
+            timestamp_ms=ms,
+            url=url,
+            page_title=cur_title,
+            dom_ready_state=ready_state,
+            document_visibility="visible",
+            dimensions={"width": 1280, "height": 760},
+            dom_element_count=elem_count,
+            resource_count=base_scripts + base_styles + base_images,
+            script_count=base_scripts,
+            stylesheet_count=base_styles,
+            image_count=base_images,
+            link_count=cur_links,
+            form_count=base_forms,
+            mutation_count=mutated,
+            console_errors=[],
+            merkle_root_hash=snap_hash,
+            root_node=None,
+            screenshot_b64=shot_b64,
+        )
+
+    def start_progressive_session(self, url: str, initial_html: str = "", stream_steps: bool = False) -> Dict[str, Any]:
         """
-        Starts a non-blocking 15-snapshot virtual background capture session when
-        running with a real browser backend, or completes immediately in serverless mode.
+        Starts a 15-snapshot virtual background capture session across 75 seconds (5s interval):
+        - When Chromium/Playwright is available, runs real progressive browser screenshots across 75s.
+        - When `stream_steps=True` in serverless mode, initializes the Virtual Web Loader context
+          and returns Frame 1 so `/api/live-audit/step` streams Frames 2..15 every 5 seconds.
+        - Otherwise completes the full 15-frame batch cleanly.
         """
         session_id = f"live_{uuid.uuid4().hex[:12]}"
         use_browser = self.can_use_playwright()
@@ -403,22 +607,36 @@ class LiveSnapshotEngine:
             self._sessions[session_id] = {
                 "session_id": session_id,
                 "session_url": url,
-                "status": "running" if use_browser else "completed",
+                "status": "running" if use_browser else ("streaming_steps" if stream_steps else "completed"),
+                "observation_seconds": self.observation_seconds,
                 "expected_snapshots": self.expected_snapshots,
                 "interval_seconds": self.interval_seconds,
                 "captured_snapshots_count": 0,
                 "snapshots": [],
                 "comparison": None,
-                "capture_mode": "virtual_browser" if use_browser else "virtual_preview",
+                "capture_mode": "virtual_browser" if use_browser else ("virtual_step_stream" if stream_steps else "virtual_preview"),
                 "error": None,
             }
-            # Bound cache
             if len(self._sessions) > 40:
                 oldest_key = next(iter(self._sessions))
                 if oldest_key != session_id:
                     self._sessions.pop(oldest_key, None)
 
         if not use_browser:
+            if stream_steps:
+                ctx = self._extract_virtual_loader_context(url, initial_html)
+                snap1 = self.build_virtual_step_snapshot(1, url, ctx)
+                with self._sessions_lock:
+                    self._sessions[session_id].update({
+                        "status": "streaming_steps",
+                        "captured_snapshots_count": 1,
+                        "snapshots": [snap1.to_dict()],
+                        "_ctx": ctx,
+                    })
+                out = dict(self._sessions[session_id])
+                out.pop("_ctx", None)
+                return out
+
             result = self.run_temporal_audit(url, initial_html=initial_html)
             with self._sessions_lock:
                 self._sessions[session_id].update({
@@ -461,13 +679,79 @@ class LiveSnapshotEngine:
         t.start()
 
         with self._sessions_lock:
-            return dict(self._sessions[session_id])
+            out = dict(self._sessions[session_id])
+            out.pop("_ctx", None)
+            return out
 
     @classmethod
     def get_progressive_session(cls, session_id: str) -> Optional[Dict[str, Any]]:
         with cls._sessions_lock:
             sess = cls._sessions.get(session_id)
-            return dict(sess) if sess else None
+            if not sess:
+                return None
+            out = dict(sess)
+            out["has_ctx"] = bool(out.pop("_ctx", None))
+            return out
+
+    @classmethod
+    def step_progressive_session(
+        cls,
+        session_id: str,
+        step: int,
+        url: str = "",
+        initial_html: str = "",
+    ) -> Dict[str, Any]:
+        """Captures and appends a single Virtual Web Loader frame (1..15) every 5s up to 75s."""
+        engine = cls(observation_seconds=75, interval_seconds=5.0)
+        step_clamped = max(1, min(engine.expected_snapshots, int(step)))
+
+        ctx = None
+        target_url = url
+        with cls._sessions_lock:
+            sess = cls._sessions.get(session_id) if session_id else None
+            if sess:
+                ctx = sess.get("_ctx")
+                target_url = target_url or sess.get("session_url", "")
+
+        if not ctx:
+            ctx = engine._extract_virtual_loader_context(target_url, initial_html)
+
+        snap = engine.build_virtual_step_snapshot(step_clamped, target_url, ctx)
+        snap_dict = snap.to_dict()
+        is_last = step_clamped >= engine.expected_snapshots
+
+        if session_id:
+            with cls._sessions_lock:
+                sess = cls._sessions.setdefault(session_id, {
+                    "session_id": session_id,
+                    "session_url": target_url,
+                    "status": "streaming_steps",
+                    "observation_seconds": 75,
+                    "expected_snapshots": engine.expected_snapshots,
+                    "interval_seconds": 5.0,
+                    "captured_snapshots_count": 0,
+                    "snapshots": [],
+                    "comparison": None,
+                    "capture_mode": "virtual_step_stream",
+                    "error": None,
+                })
+                sess["_ctx"] = ctx
+                existing = [s for s in sess.get("snapshots", []) if s.get("snapshot_number") != step_clamped]
+                existing.append(snap_dict)
+                existing.sort(key=lambda s: int(s.get("snapshot_number") or 0))
+                sess["snapshots"] = existing
+                sess["captured_snapshots_count"] = len(existing)
+                sess["status"] = "completed" if is_last else "streaming_steps"
+
+        return {
+            "session_id": session_id,
+            "step": step_clamped,
+            "expected_snapshots": engine.expected_snapshots,
+            "interval_seconds": 5.0,
+            "observation_seconds": 75,
+            "status": "completed" if is_last else "streaming_steps",
+            "snapshot": snap_dict,
+        }
 
     def run_temporal_audit(self, url: str, initial_html: str = "") -> Dict[str, Any]:
         """
@@ -487,7 +771,7 @@ class LiveSnapshotEngine:
 
         return {
             "session_url": url,
-            "audit_duration_seconds": int((self.expected_snapshots - 1) * self.interval_seconds),
+            "audit_duration_seconds": int(self.observation_seconds) if self.observation_seconds == 75 else int((self.expected_snapshots - 1) * self.interval_seconds),
             "interval_seconds": self.interval_seconds,
             "expected_snapshots": self.expected_snapshots,
             "captured_snapshots_count": len(snapshots),
@@ -499,7 +783,7 @@ class LiveSnapshotEngine:
         while len(snapshots) < self.expected_snapshots:
             last = snapshots[-1] if snapshots else None
             idx = len(snapshots) + 1
-            elapsed = round((idx - 1) * self.interval_seconds, 1)
+            elapsed = self._elapsed_for_step(idx)
             ms = last.timestamp_ms + int(self.interval_seconds * 1000) if last else int(time.time() * 1000)
             snapshots.append(DomSnapshot(
                 snapshot_number=idx,
@@ -556,7 +840,9 @@ class LiveSnapshotEngine:
 
                 for i in range(1, self.expected_snapshots + 1):
                     iter_start = time.time()
-                    elapsed = round((i - 1) * self.interval_seconds, 1)
+                    if i == 1 and self.observation_seconds == 75:
+                        time.sleep(max(0.2, self.interval_seconds))
+                    elapsed = self._elapsed_for_step(i)
 
                     try:
                         metrics = page.evaluate("""() => ({
@@ -649,90 +935,10 @@ class LiveSnapshotEngine:
         return snapshots
 
     def _run_hydration_simulation(self, url: str, html: str) -> List[DomSnapshot]:
-        """Serverless virtual viewport capture using actual fetched HTML & Pillow rendering."""
-        snapshots: List[DomSnapshot] = []
-        soup = BeautifulSoup(
-            html if html else "<html><head><title>Web Page</title></head><body><div></div></body></html>",
-            "html.parser",
-        )
-
-        base_elements = len(soup.find_all(True))
-        base_title = soup.title.get_text(" ", strip=True) if soup.title else "Web Page"
-        desc_tag = soup.find("meta", attrs={"name": lambda n: n and n.lower() == "description"})
-        base_desc = desc_tag.get("content", "").strip() if desc_tag else ""
-        headings = [h.get_text(" ", strip=True) for h in soup.find_all(["h1", "h2", "h3"]) if h.get_text(strip=True)]
-        paragraphs = [p.get_text(" ", strip=True) for p in soup.find_all(["p", "article", "main"]) if len(p.get_text(strip=True)) > 40]
-
-        base_scripts = len(soup.find_all("script"))
-        base_styles = len(soup.find_all("link", rel="stylesheet"))
-        base_images = len(soup.find_all("img"))
-        base_links = len(soup.find_all("a"))
-        base_forms = len(soup.find_all("form"))
-
+        """Serverless Virtual Web Loader capture producing 15 realistic loading-state frames."""
+        ctx = self._extract_virtual_loader_context(url, html)
         start_ms = int(time.time() * 1000)
-
-        for i in range(1, self.expected_snapshots + 1):
-            elapsed = round((i - 1) * self.interval_seconds, 1)
-            ms = start_ms + int(elapsed * 1000)
-
-            if i == 1:
-                ready_state = "loading"
-                elem_count = max(10, int(base_elements * 0.45))
-                cur_links = max(0, int(base_links * 0.4))
-                cur_title = base_title or "Loading..."
-                mutated = 0
-            elif i <= 3:
-                ready_state = "interactive"
-                elem_count = max(15, int(base_elements * 0.78))
-                cur_links = max(0, int(base_links * 0.75))
-                cur_title = base_title
-                mutated = 1
-            else:
-                ready_state = "complete"
-                elem_count = base_elements
-                cur_links = base_links
-                cur_title = base_title
-                mutated = 1 if i == 4 else 0
-
-            sig_payload = f"{cur_title}|{elem_count}|{cur_links}|{ready_state}"
-            snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
-
-            shot_b64 = self._render_virtual_viewport_jpeg(
-                url=url,
-                title=cur_title,
-                description=base_desc,
-                headings=headings,
-                snippets=paragraphs,
-                ready_state=ready_state,
-                snap_num=i,
-                total_snaps=self.expected_snapshots,
-                elapsed_sec=elapsed,
-                elem_count=elem_count,
-                link_count=cur_links,
-            )
-
-            snapshots.append(DomSnapshot(
-                snapshot_number=i,
-                elapsed_seconds=elapsed,
-                timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ms / 1000)),
-                timestamp_ms=ms,
-                url=url,
-                page_title=cur_title,
-                dom_ready_state=ready_state,
-                document_visibility="visible",
-                dimensions={"width": 1280, "height": 800},
-                dom_element_count=elem_count,
-                resource_count=base_scripts + base_styles + base_images,
-                script_count=base_scripts,
-                stylesheet_count=base_styles,
-                image_count=base_images,
-                link_count=cur_links,
-                form_count=base_forms,
-                mutation_count=mutated,
-                console_errors=[],
-                merkle_root_hash=snap_hash,
-                root_node=None,
-                screenshot_b64=shot_b64,
-            ))
-
-        return snapshots
+        return [
+            self.build_virtual_step_snapshot(i, url, ctx, base_ms=start_ms)
+            for i in range(1, self.expected_snapshots + 1)
+        ]

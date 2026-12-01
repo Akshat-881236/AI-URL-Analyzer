@@ -671,7 +671,7 @@ def create_app(config_class=None):
                 except Exception as e:
                     logger.warning(f"Initial fetch notice for live preview: {e}")
 
-            engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
+            engine = LiveSnapshotEngine(observation_seconds=75, interval_seconds=5.0)
             session_result = engine.run_temporal_audit(validated_url, initial_html=initial_html)
 
             session_id = data.get("session_id") or str(uuid.uuid4())
@@ -743,8 +743,9 @@ def create_app(config_class=None):
                 except Exception as e:
                     logger.warning(f"Initial fetch notice for progressive preview: {e}")
 
-            engine = LiveSnapshotEngine(observation_seconds=60, interval_seconds=4.0)
-            session_info = engine.start_progressive_session(validated_url, initial_html=initial_html)
+            stream_steps = bool(data.get("stream_steps", False))
+            engine = LiveSnapshotEngine(observation_seconds=75, interval_seconds=5.0)
+            session_info = engine.start_progressive_session(validated_url, initial_html=initial_html, stream_steps=stream_steps)
             if quota_info:
                 session_info["quota_status"] = quota_info
             return jsonify(session_info), 200
@@ -756,6 +757,41 @@ def create_app(config_class=None):
         except Exception as err:
             logger.error(f"Live audit start error: {err}", exc_info=True)
             return jsonify({"error": "Unable to start live preview session.", "error_type": "LiveAuditError"}), 500
+
+    @app.route("/api/live-audit/step", methods=["POST"])
+    @limiter.limit("45 per minute")
+    def step_live_audit():
+        """Renders a single Virtual Web Loader snapshot (1..15) every 5 seconds for 75s streaming."""
+        try:
+            data = request.get_json(silent=True) or {}
+            session_id = str(data.get("session_id") or "").strip()
+            target_url = str(data.get("url") or "").strip()
+            step = int(data.get("step") or 1)
+            rendered_html = (data.get("rendered_html") or "").strip()
+            if not target_url:
+                return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
+            validated_url = validate_url(target_url)
+
+            initial_html = rendered_html
+            if not initial_html:
+                sess = LiveSnapshotEngine.get_progressive_session(session_id) if session_id else None
+                if not sess or not sess.get("has_ctx"):
+                    try:
+                        fetch_res = url_fetcher.fetch(validated_url)
+                        initial_html = fetch_res.get("html_content", "")
+                    except Exception:
+                        initial_html = ""
+
+            engine = LiveSnapshotEngine(observation_seconds=75, interval_seconds=5.0)
+            step_res = engine.step_progressive_session(session_id, step=step, url=validated_url, initial_html=initial_html)
+            return jsonify(step_res), 200
+        except URLValidationError as err:
+            return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
+        except SSRFError as err:
+            return jsonify({"error": str(err), "error_type": "SSRFError"}), 403
+        except Exception as err:
+            logger.error(f"Live step error: {err}", exc_info=True)
+            return jsonify({"error": "Unable to capture live step.", "error_type": "LiveStepError"}), 500
 
     @app.route("/api/live-audit/status/<session_id>", methods=["GET"])
     def live_audit_status(session_id):
