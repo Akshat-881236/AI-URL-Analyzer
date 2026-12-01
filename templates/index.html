@@ -48,6 +48,7 @@
   <script>
     window.__INVALID_KEY_ERROR__ = {{ 'true' if invalid_key_error else 'false' }};
     window.__REDIRECT_DELAY__ = {{ redirect_delay or 5 }};
+    window.__AUTO_OPEN_HISTORY__ = {{ 'true' if auto_open_history else 'false' }};
   </script>
 </head>
 <body>
@@ -74,6 +75,13 @@
             <span class="pulse-dot"></span>
             <span class="engine-label">Ready</span>
           </div>
+          <button type="button" class="btn btn-outline btn-sm hidden" id="btnNavHistory">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <polyline points="12 6 12 12 16 14"></polyline>
+            </svg>
+            <span class="btn-text-nav">Audit History</span>
+          </button>
           <button type="button" class="btn btn-secondary btn-sm" id="btnScrollAudit">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="10"></circle>
@@ -99,7 +107,7 @@
               <line x1="12" y1="17" x2="12.01" y2="17"></line>
             </svg>
           </div>
-          <div class="invalid-key-badge">Security Access Violation</div>
+          <div class="invalid-key-badge">{{ error_badge or "Security Access Violation" }}</div>
           <h2 class="invalid-key-title" id="invalidKeyTitle">{{ error_title or "Invalid Authorization Key" }}</h2>
           <p class="invalid-key-desc" id="invalidKeyMessage">
             {{ error_message or "The provided action-id or token-id is forged, expired, or invalid. Manual URL manipulation is not permitted." }}
@@ -1088,9 +1096,13 @@
         <div class="footer-copy">
           &copy; 2026 AI URL Analyzer. All rights reserved.
         </div>
-        <div class="footer-tagline">
-          Website SEO &amp; Performance Audit Engine
-        </div>
+        <nav class="footer-links" aria-label="Site documentation and policies">
+          <a href="/user-manual">User Manual</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/terms">Terms of Use</a>
+          <a href="/cookies-policy">Cookies Policy</a>
+          <a href="/code-of-conduct">Code of Conduct</a>
+        </nav>
       </div>
     </footer>
   </div>

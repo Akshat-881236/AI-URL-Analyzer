@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <title>{{ page.title }}</title>
+  <meta name="description" content="{{ page.meta_description }}">
+  <link rel="canonical" href="https://ai-advance-url-analyzer.vercel.app/{{ page.slug }}">
+
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:description" content="{{ page.meta_description }}">
+  <meta property="og:url" content="https://ai-advance-url-analyzer.vercel.app/{{ page.slug }}">
+  <meta property="og:image" content="https://ai-advance-url-analyzer.vercel.app/static/favicon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/favicon.png">
+  <link rel="shortcut icon" href="/favicon.ico">
+</head>
+<body>
+  <a href="#mainContent" class="skip-to-content">Skip to main content</a>
+  <div class="app-layout">
+    <header class="app-header">
+      <div class="header-inner container">
+        <a href="/" class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              <polygon points="11 8 13 12 9 12 11 8"></polygon>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">AI URL Analyzer</span>
+          </div>
+        </a>
+
+        <div class="header-actions">
+          <a href="/history" class="btn btn-outline btn-sm">Audit History</a>
+          <a href="/" class="btn btn-primary btn-sm">Start New Check</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="mainContent" class="main-content">
+      <section class="info-hero container">
+        <div class="info-hero-card">
+          <div class="info-meta-row">
+            <span class="info-pill">Documentation &amp; Guidelines</span>
+            <span class="info-updated">Last updated: {{ page.updated_at }}</span>
+          </div>
+          <h1 class="info-title">{{ page.heading }}</h1>
+          <p class="info-subtitle">{{ page.subtitle }}</p>
+        </div>
+      </section>
+
+      <section class="info-layout container">
+        <aside class="info-sidebar" aria-label="Page sections and guides">
+          <div class="info-sidebar-card">
+            <h2 class="info-sidebar-heading">On This Page</h2>
+            <nav class="info-toc" aria-label="Table of contents">
+              {% for sec in page.sections %}
+              <a href="#{{ sec.id }}" class="info-toc-link">{{ sec.title }}</a>
+              {% endfor %}
+            </nav>
+
+            <hr class="info-divider">
+
+            <h2 class="info-sidebar-heading">Guides &amp; Policies</h2>
+            <nav class="info-nav-pages" aria-label="All policy pages">
+              <a href="/user-manual" class="info-page-link {% if page.slug == 'user-manual' %}active{% endif %}">User Manual</a>
+              <a href="/privacy" class="info-page-link {% if page.slug == 'privacy' %}active{% endif %}">Privacy Policy</a>
+              <a href="/terms" class="info-page-link {% if page.slug == 'terms' %}active{% endif %}">Terms of Use</a>
+              <a href="/cookies-policy" class="info-page-link {% if page.slug == 'cookies-policy' %}active{% endif %}">Cookies Policy</a>
+              <a href="/code-of-conduct" class="info-page-link {% if page.slug == 'code-of-conduct' %}active{% endif %}">Code of Conduct</a>
+            </nav>
+          </div>
+        </aside>
+
+        <article class="info-article-card">
+          {% for sec in page.sections %}
+          <section class="info-section" id="{{ sec.id }}" aria-labelledby="heading-{{ sec.id }}">
+            <h2 class="info-section-title" id="heading-{{ sec.id }}">{{ sec.title }}</h2>
+            {% for para in sec.paragraphs %}
+            <p class="info-paragraph">{{ para }}</p>
+            {% endfor %}
+            {% if sec.bullets %}
+            <ul class="info-bullets">
+              {% for bullet in sec.bullets %}
+              <li>{{ bullet }}</li>
+              {% endfor %}
+            </ul>
+            {% endif %}
+          </section>
+          {% endfor %}
+
+          <div class="info-bottom-cta">
+            <div>
+              <h3 class="info-cta-title">Ready to review a website?</h3>
+              <p class="info-cta-desc">Return to the analyzer to check page titles, headings, links, and structured details.</p>
+            </div>
+            <a href="/" class="btn btn-primary btn-sm">Open Website Analyzer</a>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <div class="footer-inner container">
+        <div class="footer-copy">
+          &copy; 2026 AI URL Analyzer. All rights reserved.
+        </div>
+        <nav class="footer-links" aria-label="Site documentation and policies">
+          <a href="/user-manual">User Manual</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/terms">Terms of Use</a>
+          <a href="/cookies-policy">Cookies Policy</a>
+          <a href="/code-of-conduct">Code of Conduct</a>
+        </nav>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

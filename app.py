@@ -12,6 +12,7 @@ from flask_limiter.util import get_remote_address
 from config import Config, get_config
 from services.agentic_crawler import AgenticSiteCrawler
 from services.ai_service import AIService
+from services.content_pages import ERROR_PAGES, INFO_PAGES
 from services.db_service import DatabaseService
 from services.environment_detector import EnvironmentDetector
 from services.form_bot_service import FormBotService
@@ -96,29 +97,60 @@ def create_app(config_class=None):
         )
         return response
 
-    # 429 Rate Limit Handler
-    @app.errorhandler(429)
-    def ratelimit_handler(e):
-        return jsonify({
-            "error": "Rate limit exceeded. Please wait a moment before running more website audits.",
-            "error_type": "RateLimitExceeded"
-        }), 429
+    def _wants_json_error() -> bool:
+        return (
+            request.path.startswith("/api/")
+            or request.path == "/analyze"
+            or request.is_json
+            or "application/json" in (request.headers.get("Accept") or "").lower()
+        )
 
-    # 404 Handler
+    def _render_http_error(code: int, message: str, error_type: str):
+        if _wants_json_error():
+            return jsonify({"error": message, "error_type": error_type}), code
+        info = ERROR_PAGES.get(code, ERROR_PAGES[500])
+        return render_template("error.html", error_info=info), code
+
+    @app.errorhandler(400)
+    def bad_request_handler(e):
+        return _render_http_error(400, "Invalid request parameters.", "BadRequest")
+
+    @app.errorhandler(401)
+    def unauthorized_handler(e):
+        return _render_http_error(401, "Authorization required.", "Unauthorized")
+
+    @app.errorhandler(403)
+    def forbidden_handler(e):
+        return _render_http_error(403, "Access restricted.", "Forbidden")
+
     @app.errorhandler(404)
     def not_found_handler(e):
-        if request.path.startswith("/api/") or request.is_json:
-            return jsonify({"error": "Resource not found", "error_type": "NotFound"}), 404
-        return render_template("index.html"), 404
+        return _render_http_error(404, "Resource not found", "NotFound")
 
-    # 500 Handler
+    @app.errorhandler(429)
+    def ratelimit_handler(e):
+        return _render_http_error(
+            429,
+            "Rate limit exceeded. Please wait a moment before running more website audits.",
+            "RateLimitExceeded",
+        )
+
     @app.errorhandler(500)
     def internal_error_handler(e):
         logger.error(f"Internal Server Error: {e}", exc_info=True)
-        return jsonify({
-            "error": "An internal server error occurred while processing the audit. Please try again later.",
-            "error_type": "InternalServerError"
-        }), 500
+        return _render_http_error(
+            500,
+            "An internal server error occurred while processing the audit. Please try again later.",
+            "InternalServerError",
+        )
+
+    @app.errorhandler(503)
+    def service_unavailable_handler(e):
+        return _render_http_error(
+            503,
+            "Service is temporarily unavailable. Please try again shortly.",
+            "ServiceUnavailable",
+        )
 
     # Routes
     @app.route("/")
@@ -127,12 +159,40 @@ def create_app(config_class=None):
         return render_template(
             "index.html",
             page_title="AI URL Analyzer | Free Website SEO Audit & Optimization Tool",
-            page_description="Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and verified AI recommendations.",
+            page_description="Free and instant website SEO audit tool. Check on-page signals, technical health, mobile readiness, and clear optimization tips.",
             canonical_url="https://ai-advance-url-analyzer.vercel.app/",
             is_report=False,
+            auto_open_history=False,
             invalid_key_error=False,
             session_slug="",
         )
+
+    @app.route("/history")
+    def history_route():
+        """Renders the homepage and automatically toggles the saved Audit History panel."""
+        return render_template(
+            "index.html",
+            page_title="Audit History & Saved Reports | AI URL Analyzer",
+            page_description="Browse, reopen, or clear your saved website audit reports stored in your browser.",
+            canonical_url="https://ai-advance-url-analyzer.vercel.app/history",
+            is_report=False,
+            auto_open_history=True,
+            invalid_key_error=False,
+            session_slug="",
+        )
+
+    @app.route("/user-manual")
+    @app.route("/privacy")
+    @app.route("/terms")
+    @app.route("/cookies-policy")
+    @app.route("/code-of-conduct")
+    def info_page_route():
+        """Renders clean, accessible, human-written documentation and policy pages."""
+        slug = request.path.strip("/")
+        page_data = INFO_PAGES.get(slug)
+        if not page_data:
+            return _render_http_error(404, "Page not found", "NotFound")
+        return render_template("info_page.html", page=page_data), 200
 
     @app.route("/analyzing/<path:session_slug>")
     def analyzing_route(session_slug):
@@ -180,20 +240,21 @@ def create_app(config_class=None):
             return render_template(
                 "index.html",
                 invalid_key_error=True,
-                error_title="Invalid Report Identifier",
-                error_message="The requested audit report identifier is malformed or forged. Redirecting to homepage...",
+                error_badge="Saved Record Missing",
+                error_title="Audit History Not Found",
+                error_message="We could not find a saved report matching this web address. Saved reports are stored privately in the browser where the scan ran, or your history may have been cleared.",
                 redirect_to_home=True,
                 redirect_delay=5,
-                page_title="Invalid Report Key | AI URL Analyzer",
-                page_description="Authorization error: Report identifier is invalid. Redirecting to home.",
+                page_title="Audit History Not Found | AI URL Analyzer",
+                page_description="The requested saved audit record was not found. Redirecting to home.",
                 canonical_url="https://ai-advance-url-analyzer.vercel.app/",
                 is_report=True,
                 session_slug=session_slug,
-            ), 403
+            ), 404
 
         domain = slug.replace("_", ".") if slug else "Website"
         title = f"SEO Audit Report for {domain} | AI URL Analyzer"
-        desc = f"Verified search audit report for {domain}. View deterministic 0-100 scores across 9 categories, headings hierarchy, and actionable optimization fixes."
+        desc = f"Saved website SEO report for {domain}. Review overall health scores, heading outline, and actionable fixes."
         return render_template(
             "index.html",
             invalid_key_error=False,
@@ -234,15 +295,23 @@ def create_app(config_class=None):
     @app.route("/sitemap.xml")
     def sitemap_xml():
         """Dynamic XML sitemap for Google Search Console indexing."""
+        urls = [
+            ("https://ai-advance-url-analyzer.vercel.app/", "daily", "1.0"),
+            ("https://ai-advance-url-analyzer.vercel.app/user-manual", "weekly", "0.8"),
+            ("https://ai-advance-url-analyzer.vercel.app/privacy", "monthly", "0.6"),
+            ("https://ai-advance-url-analyzer.vercel.app/terms", "monthly", "0.6"),
+            ("https://ai-advance-url-analyzer.vercel.app/cookies-policy", "monthly", "0.5"),
+            ("https://ai-advance-url-analyzer.vercel.app/code-of-conduct", "monthly", "0.5"),
+        ]
+        entries = "\n".join(
+            f"  <url>\n    <loc>{loc}</loc>\n    <changefreq>{freq}</changefreq>\n    <priority>{prio}</priority>\n  </url>"
+            for loc, freq, prio in urls
+        )
         content = (
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-            '  <url>\n'
-            '    <loc>https://ai-advance-url-analyzer.vercel.app/</loc>\n'
-            '    <changefreq>daily</changefreq>\n'
-            '    <priority>1.0</priority>\n'
-            '  </url>\n'
-            '</urlset>'
+            f"{entries}\n"
+            "</urlset>"
         )
         return Response(content, mimetype="application/xml")
 

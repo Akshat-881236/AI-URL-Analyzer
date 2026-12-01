@@ -3432,6 +3432,330 @@ body {
 }
 
 /* ==========================================================================
+   Accessibility, Footer Links, Error Pages & Informational Pages
+   ========================================================================== */
+.skip-to-content {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  background: #1e293b;
+  color: #ffffff;
+  padding: 0.6rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  z-index: 9999;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-to-content:focus {
+  left: 0;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #4f46e5;
+  outline-offset: 2px;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1.15rem;
+}
+
+.footer-links a {
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  color: #4f46e5;
+  text-decoration: underline;
+}
+
+/* Dedicated HTTP Error Pages (404, 401, 403, 500, 503) */
+.http-error-section {
+  padding: 3.5rem 1rem 4.5rem;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.http-error-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  padding: 2.5rem 2rem;
+  text-align: center;
+}
+
+.http-error-code {
+  font-size: 3.5rem;
+  font-weight: 800;
+  line-height: 1;
+  color: #4f46e5;
+  margin-bottom: 0.75rem;
+  letter-spacing: -0.03em;
+}
+
+.http-error-badge {
+  display: inline-block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #3730a3;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  padding: 0.22rem 0.75rem;
+  border-radius: 9999px;
+  margin-bottom: 0.85rem;
+}
+
+.http-error-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 0.65rem;
+}
+
+.http-error-desc {
+  font-size: 0.95rem;
+  color: #334155;
+  line-height: 1.6;
+  margin: 0 auto 1.75rem;
+  max-width: 500px;
+}
+
+.http-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.65rem;
+}
+
+/* Dedicated Policy & User Manual Pages */
+.info-hero {
+  padding: 2rem 1rem 1.25rem;
+}
+
+.info-hero-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.info-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.info-pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #3730a3;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 9999px;
+  padding: 0.22rem 0.7rem;
+}
+
+.info-updated {
+  font-size: 0.8rem;
+  color: #475569;
+  font-weight: 500;
+}
+
+.info-title {
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+  margin-bottom: 0.55rem;
+}
+
+.info-subtitle {
+  font-size: 1rem;
+  color: #334155;
+  line-height: 1.6;
+  max-width: 720px;
+  margin: 0;
+}
+
+.info-layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 1.5rem;
+  padding: 0 1rem 3.5rem;
+  align-items: start;
+}
+
+.info-sidebar-card {
+  position: sticky;
+  top: 5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+}
+
+.info-sidebar-heading {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  margin: 0 0 0.65rem;
+}
+
+.info-toc,
+.info-nav-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.info-toc-link,
+.info-page-link {
+  display: block;
+  font-size: 0.85rem;
+  color: #1e293b;
+  text-decoration: none;
+  padding: 0.42rem 0.6rem;
+  border-radius: 6px;
+  line-height: 1.35;
+}
+
+.info-toc-link:hover,
+.info-page-link:hover {
+  background: #f1f5f9;
+  color: #4f46e5;
+}
+
+.info-page-link.active {
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 700;
+}
+
+.info-divider {
+  border: 0;
+  border-top: 1px solid #e2e8f0;
+  margin: 1rem 0;
+}
+
+.info-article-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.info-section {
+  margin-bottom: 2rem;
+  scroll-margin-top: 5rem;
+}
+
+.info-section:last-of-type {
+  margin-bottom: 1.5rem;
+}
+
+.info-section-title {
+  font-size: 1.22rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.75rem;
+}
+
+.info-paragraph {
+  font-size: 0.96rem;
+  color: #1e293b;
+  line-height: 1.7;
+  margin: 0 0 0.85rem;
+}
+
+.info-bullets {
+  margin: 0.5rem 0 0.85rem 1.25rem;
+  padding: 0;
+  color: #1e293b;
+  font-size: 0.94rem;
+  line-height: 1.65;
+}
+
+.info-bullets li {
+  margin-bottom: 0.45rem;
+}
+
+.info-bottom-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 1.25rem 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.info-cta-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.2rem;
+}
+
+.info-cta-desc {
+  font-size: 0.88rem;
+  color: #334155;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .info-layout {
+    grid-template-columns: 1fr;
+  }
+  .info-sidebar-card {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .footer-inner {
+    flex-direction: column;
+    gap: 0.65rem;
+    text-align: center;
+  }
+  .info-hero-card,
+  .info-article-card {
+    padding: 1.25rem;
+  }
+  .info-title {
+    font-size: 1.45rem;
+  }
+  .http-error-card {
+    padding: 1.75rem 1.25rem;
+  }
+  .http-error-code {
+    font-size: 2.75rem;
+  }
+}
+
+/* ==========================================================================
    Print / PDF Stylesheet
    ========================================================================== */
 @media print {

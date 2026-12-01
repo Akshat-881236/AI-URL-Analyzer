@@ -38,6 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnPrintReport = document.getElementById("btnPrintReport");
   const btnExportZip = document.getElementById("btnExportZip");
   const btnDownloadSourceZip = document.getElementById("btnDownloadSourceZip");
+  const btnNavHistory = document.getElementById("btnNavHistory");
   const btnOpenHistory = document.getElementById("btnOpenHistory");
   const btnCloseHistory = document.getElementById("btnCloseHistory");
   const btnClearAllHistory = document.getElementById("btnClearAllHistory");
@@ -407,18 +408,27 @@ document.addEventListener("DOMContentLoaded", () => {
   if (btnExportZip) btnExportZip.addEventListener("click", exportSourceBundleAsZip);
   if (btnDownloadSourceZip) btnDownloadSourceZip.addEventListener("click", exportSourceBundleAsZip);
 
+  function closeHistoryModal() {
+    if (historyModal) historyModal.classList.add("hidden");
+    if (window.location.pathname === "/history") {
+      window.history.pushState({}, "", "/");
+      document.title = "AI URL Analyzer | Free Website SEO Audit & Optimization Tool";
+    }
+  }
+
   // History Modal Listeners
+  if (btnNavHistory) {
+    btnNavHistory.addEventListener("click", () => openHistoryModal(false));
+  }
   if (btnOpenHistory) {
-    btnOpenHistory.addEventListener("click", openHistoryModal);
+    btnOpenHistory.addEventListener("click", () => openHistoryModal(false));
   }
   if (btnCloseHistory) {
-    btnCloseHistory.addEventListener("click", () => {
-      if (historyModal) historyModal.classList.add("hidden");
-    });
+    btnCloseHistory.addEventListener("click", closeHistoryModal);
   }
   if (historyModal) {
     historyModal.addEventListener("click", (e) => {
-      if (e.target === historyModal) historyModal.classList.add("hidden");
+      if (e.target === historyModal) closeHistoryModal();
     });
   }
 
@@ -545,8 +555,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
       currentAuditData = data;
 
-      // 3. Persist to Client-Side IndexedDB (Zero Database Setup Required)
+      // 3. Persist to Client-Side IndexedDB and make header Audit History button clickable
       await AuditHistoryDB.saveAudit(data);
+      await syncHistoryButtonVisibility();
 
       // 4. Update URL to /reports/{action_id}-{slug}-{token_id}
       const reportsPath = sessionTokenData?.reports_path || data.routing?.reports_path;
@@ -1987,27 +1998,13 @@ document.addEventListener("DOMContentLoaded", () => {
   async function openHistoryModal() {
     if (!historyModal || !historyListContainer) return;
     historyModal.classList.remove("hidden");
-    historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading past audit sessions from local storage...</div>`;
+    historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">Loading saved reports...</div>`;
 
     try {
-      // 1. Query client-side IndexedDB persistent store
-      let sessions = await AuditHistoryDB.getAllAudits();
-
-      // Fallback to server ephemeral history if client store is empty
-      if (sessions.length === 0) {
-        try {
-          const res = await fetch("/api/audit/history?limit=15");
-          if (res.ok) {
-            const data = await res.json();
-            sessions = data.sessions || [];
-          }
-        } catch (e) {
-          // Ignore network fallback failure
-        }
-      }
+      const sessions = await AuditHistoryDB.getAllAudits();
 
       if (sessions.length === 0) {
-        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No prior audit sessions saved in browser storage yet. Audit a website to create your first report!</div>`;
+        historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">No saved reports in this browser yet. Check any website to save your first report!</div>`;
         return;
       }
 
@@ -2023,7 +2020,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const metaEl = document.createElement("div");
         metaEl.className = "hist-meta";
-        metaEl.textContent = `Audited: ${s.created_at || "Recent"} \u2022 Score: ${s.overall_score || 0}/100 (${s.overall_rating || "Rated"})`;
+        metaEl.textContent = `Checked: ${s.created_at || "Recent"} \u2022 Score: ${s.overall_score || 0}/100 (${s.overall_rating || "Rated"})`;
 
         left.appendChild(urlEl);
         left.appendChild(metaEl);
@@ -2037,15 +2034,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         item.addEventListener("click", () => {
           historyModal.classList.add("hidden");
+          const noticeBanner = document.getElementById("invalidKeyBanner");
+          if (noticeBanner) noticeBanner.remove();
+          const hero = document.getElementById("auditInputSection");
+          if (hero) hero.style.display = "";
+
           if (s.data) {
-            // Instant render from local IndexedDB without any server lag!
             currentAuditData = s.data;
             const reportsPath = s.data.routing?.reports_path || `/reports/${s.session_slug || s.id}`;
             window.history.pushState({ type: "report", slug: s.session_slug }, "", reportsPath);
             renderDashboard(s.data);
             resultsDashboard.classList.remove("hidden");
             resultsDashboard.scrollIntoView({ behavior: "smooth", block: "start" });
-            showToast("Report loaded instantly from local storage!");
+            showToast("Saved report opened.");
           } else {
             urlInput.value = s.url || s.final_url;
             runAudit(urlInput.value);
@@ -2055,7 +2056,21 @@ document.addEventListener("DOMContentLoaded", () => {
         historyListContainer.appendChild(item);
       });
     } catch (err) {
-      historyListContainer.innerHTML = `<div class="text-danger" style="padding: 1rem;">Failed to load audit history.</div>`;
+      historyListContainer.innerHTML = `<div class="text-danger" style="padding: 1rem;">Unable to load saved reports.</div>`;
+    }
+  }
+
+  async function syncHistoryButtonVisibility() {
+    if (!btnNavHistory) return;
+    try {
+      const records = await AuditHistoryDB.getAllAudits();
+      if (records && records.length > 0) {
+        btnNavHistory.classList.remove("hidden");
+      } else {
+        btnNavHistory.classList.add("hidden");
+      }
+    } catch (e) {
+      // Leave button state untouched if storage unavailable
     }
   }
 
@@ -2068,6 +2083,7 @@ document.addEventListener("DOMContentLoaded", () => {
       );
       if (confirmed) {
         await AuditHistoryDB.clearAll();
+        await syncHistoryButtonVisibility();
         if (historyListContainer) {
           historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">All audit history has been cleared.</div>`;
         }
@@ -2076,12 +2092,17 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  let activeRedirectTimer = null;
+
   /**
-   * Handle Initial Routing for Real URLs (/analyzing/... and /reports/...)
+   * Handle Initial Routing for Real URLs (/history, /analyzing/... and /reports/...)
    * Enforces backend token authentication before running any audit.
    */
   async function handleInitialRoute() {
-    // 0. Check if server already marked session key as invalid
+    // Sync header Audit History button visibility on initial load
+    await syncHistoryButtonVisibility();
+
+    // 0. Check if server already marked session key or report as invalid/missing
     const invalidKeyBanner = document.getElementById("invalidKeyBanner");
     if (invalidKeyBanner || window.__INVALID_KEY_ERROR__) {
       startRedirectCountdown(window.__REDIRECT_DELAY__ || 5);
@@ -2090,9 +2111,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const pathname = window.location.pathname;
 
+    // Auto-toggle Audit History on /history
+    if (pathname === "/history" || pathname === "/history/" || window.__AUTO_OPEN_HISTORY__) {
+      await openHistoryModal(true);
+      return;
+    }
+
     if (pathname.startsWith("/reports/")) {
       const sessionSlug = pathname.replace("/reports/", "").trim();
-      if (!sessionSlug) return;
+      if (!sessionSlug) {
+        await renderMissingHistoryScreen();
+        return;
+      }
 
       const cached = await AuditHistoryDB.getAudit(sessionSlug);
       if (cached) {
@@ -2100,6 +2130,9 @@ document.addEventListener("DOMContentLoaded", () => {
         renderDashboard(cached);
         resultsDashboard.classList.remove("hidden");
         showToast("Loaded saved report from browser storage.");
+        return;
+      } else {
+        await renderMissingHistoryScreen();
         return;
       }
     } else if (pathname.startsWith("/analyzing/")) {
@@ -2134,27 +2167,29 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function startRedirectCountdown(seconds = 5) {
+    if (activeRedirectTimer) {
+      clearInterval(activeRedirectTimer);
+      activeRedirectTimer = null;
+    }
     let count = seconds;
     const countEl = document.getElementById("invalidKeyCountdown");
     if (countEl) countEl.textContent = count;
 
-    const timer = setInterval(() => {
+    activeRedirectTimer = setInterval(() => {
       count -= 1;
       if (countEl) countEl.textContent = count;
       if (count <= 0) {
-        clearInterval(timer);
+        clearInterval(activeRedirectTimer);
+        activeRedirectTimer = null;
         window.location.href = "/";
       }
     }, 1000);
   }
 
-  function renderInvalidKeyScreen(reason) {
+  function renderNoticeBanner({ badge, title, message, showHistoryBtn = false }) {
     const main = document.querySelector(".main-content");
     const existing = document.getElementById("invalidKeyBanner");
-    if (existing) {
-      startRedirectCountdown(5);
-      return;
-    }
+    if (existing) existing.remove();
 
     const section = document.createElement("section");
     section.className = "invalid-key-section container";
@@ -2168,18 +2203,34 @@ document.addEventListener("DOMContentLoaded", () => {
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
         </div>
-        <div class="invalid-key-badge">Security Access Violation</div>
-        <h2 class="invalid-key-title">Invalid Authorization Key</h2>
-        <p class="invalid-key-desc">${reason || "The provided action-id or token-id is forged, expired, or invalid. Manual URL manipulation is not permitted."}</p>
+        <div class="invalid-key-badge"></div>
+        <h2 class="invalid-key-title"></h2>
+        <p class="invalid-key-desc"></p>
         <div class="invalid-key-timer">
           <span class="timer-spinner"></span>
           Redirecting to homepage in <strong id="invalidKeyCountdown" class="countdown-highlight">5</strong> seconds...
         </div>
         <div class="invalid-key-actions">
           <a href="/" class="btn btn-primary btn-sm">Return to Homepage Immediately</a>
+          ${showHistoryBtn ? '<button type="button" class="btn btn-outline btn-sm" id="btnMissingViewHistory">View Saved History</button>' : ""}
         </div>
       </div>
     `;
+
+    section.querySelector(".invalid-key-badge").textContent = badge;
+    section.querySelector(".invalid-key-title").textContent = title;
+    section.querySelector(".invalid-key-desc").textContent = message;
+
+    const histBtn = section.querySelector("#btnMissingViewHistory");
+    if (histBtn) {
+      histBtn.addEventListener("click", () => {
+        if (activeRedirectTimer) {
+          clearInterval(activeRedirectTimer);
+          activeRedirectTimer = null;
+        }
+        openHistoryModal(false);
+      });
+    }
 
     const hero = document.getElementById("auditInputSection");
     if (hero) hero.style.display = "none";
@@ -2190,6 +2241,33 @@ document.addEventListener("DOMContentLoaded", () => {
       main.insertBefore(section, main.firstChild);
     }
     startRedirectCountdown(5);
+  }
+
+  function renderInvalidKeyScreen(reason) {
+    renderNoticeBanner({
+      badge: "Security Access Violation",
+      title: "Invalid Authorization Key",
+      message: reason || "The provided action-id or token-id is forged, expired, or invalid. Manual URL manipulation is not permitted.",
+      showHistoryBtn: false
+    });
+  }
+
+  async function renderMissingHistoryScreen() {
+    let hasOtherRecords = false;
+    try {
+      const all = await AuditHistoryDB.getAllAudits();
+      hasOtherRecords = Array.isArray(all) && all.length > 0;
+    } catch (e) {
+      hasOtherRecords = false;
+    }
+
+    document.title = "Audit History Not Found | AI URL Analyzer";
+    renderNoticeBanner({
+      badge: "Saved Record Missing",
+      title: "Audit History Not Found",
+      message: "No saved report matches this web address in your browser storage. Saved audit reports stay privately on the device where they were run, or your history may have been cleared.",
+      showHistoryBtn: hasOtherRecords
+    });
   }
 
   window.addEventListener("popstate", handleInitialRoute);

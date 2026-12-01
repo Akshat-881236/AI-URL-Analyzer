@@ -394,3 +394,65 @@ def test_live_audit_15_snapshots_endpoint(mock_fetch, mock_validate, mock_pw, cl
     assert len(start_data["snapshots"]) == 15
 
 
+def test_history_route_and_header_button(client):
+    """Ensure /history sets auto_open_history and header contains btnNavHistory."""
+    res = client.get("/history")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert "window.__AUTO_OPEN_HISTORY__ = true;" in html
+    assert 'id="btnNavHistory"' in html
+
+
+def test_info_and_policy_pages(client):
+    """Verify User Manual, Privacy, Terms, Cookies Policy, and Code of Conduct render cleanly without technical leaks."""
+    paths = [
+        ("/user-manual", "User Manual"),
+        ("/privacy", "Privacy Policy"),
+        ("/terms", "Terms of Use"),
+        ("/cookies-policy", "Cookies"),
+        ("/code-of-conduct", "Code of Conduct"),
+    ]
+    forbidden_terms = [
+        "Flask", "Python", "Vercel", "IndexedDB", "Playwright",
+        "SSRF", "HMAC", "SHA-256", "gemini", "PostgreSQL", "SQLite"
+    ]
+    for path, expected_text in paths:
+        res = client.get(path)
+        assert res.status_code == 200, f"Failed route {path}"
+        html = res.get_data(as_text=True)
+        assert expected_text in html
+        assert "skip-to-content" in html
+        body_html = html.split("<body>", 1)[1]
+        for term in forbidden_terms:
+            assert term.lower() not in body_html.lower(), f"Internal term {term} leaked on {path}"
+
+
+def test_dedicated_http_error_pages(client):
+    """Verify dedicated HTML error pages for 404 and malformed /reports/ links."""
+    # Browser 404 renders dedicated error.html
+    res_404 = client.get("/this-route-does-not-exist", headers={"Accept": "text/html"})
+    assert res_404.status_code == 404
+    html_404 = res_404.get_data(as_text=True)
+    assert "We Could Not Find That Page" in html_404
+    assert "404" in html_404
+
+    # API 404 keeps JSON
+    api_404 = client.get("/api/nonexistent")
+    assert api_404.status_code == 404
+    assert api_404.get_json()["error_type"] == "NotFound"
+
+    # Malformed /reports/ renders Audit History Not Found 5s redirect screen
+    res_bad_rep = client.get("/reports/invalid-report-slug")
+    assert res_bad_rep.status_code == 404
+    assert "Audit History Not Found" in res_bad_rep.get_data(as_text=True)
+
+    # Error handlers registered for 401, 403, 500, 503
+    from flask import abort
+    app_inst = client.application
+    for code, expected in [(401, "Authorization Required"), (403, "Restricted"), (500, "Something Went Wrong"), (503, "Temporarily Busy")]:
+        with app_inst.test_request_context("/error-preview", headers={"Accept": "text/html"}):
+            resp, status = app_inst.error_handler_spec[None][code][next(iter(app_inst.error_handler_spec[None][code]))](None)
+            assert status == code
+            assert expected in resp
+
+
