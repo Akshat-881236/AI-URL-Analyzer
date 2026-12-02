@@ -4330,6 +4330,324 @@ input:focus-visible {
 }
 
 /* ==========================================================================
+   Runtime Scripts Diff, JSON-LD Diff & Metadata Consistency Card
+   ========================================================================== */
+.runtime-scripts-diff-box {
+  margin-top: 1.15rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.runtime-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.65rem;
+}
+
+.runtime-scripts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.runtime-script-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  font-size: 0.78rem;
+}
+
+.runtime-script-row.is-dynamic {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+}
+
+.runtime-script-src {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: #1e293b;
+}
+
+.runtime-script-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.badge-runtime-injected {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.badge-static-html {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.runtime-jsonld-summary {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 0.95rem;
+  font-size: 0.8rem;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.consistency-shift-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  border-radius: 10px;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.9rem;
+  line-height: 1.45;
+}
+
+.consistency-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.85rem;
+}
+
+.consistency-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.consistency-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.consistency-field-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #0f172a;
+}
+
+.consistency-score-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.55rem;
+  border-radius: 999px;
+}
+
+.consistency-score-pill.good { background: #dcfce7; color: #166534; }
+.consistency-score-pill.warn { background: #fef3c7; color: #92400e; }
+.consistency-score-pill.poor { background: #fee2e2; color: #991b1b; }
+
+.consistency-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.consistency-channel-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 0.42rem 0.6rem;
+}
+
+.cc-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+}
+
+.cc-val {
+  font-size: 0.78rem;
+  color: #1e293b;
+  word-break: break-word;
+}
+
+.consistency-note {
+  font-size: 0.75rem;
+  color: #475569;
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   Dedicated Quota Exceeded Modal
+   ========================================================================== */
+.quota-exceeded-dialog {
+  max-width: 560px;
+}
+
+.qe-hero {
+  background: linear-gradient(135deg, #fff1f2, #fff7ed);
+  border: 1px solid #fecdd3;
+  border-radius: 12px;
+  padding: 0.95rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.qe-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.qe-kind-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: #be123c;
+  color: #ffffff;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.qe-plan-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #ffffff;
+  color: #3730a3;
+  border: 1px solid #c7d2fe;
+  padding: 0.18rem 0.58rem;
+  border-radius: 999px;
+}
+
+.qe-reason-text {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin: 0 0 0.35rem;
+  line-height: 1.45;
+}
+
+.qe-reset-note {
+  font-size: 0.75rem;
+  color: #9f1239;
+  font-weight: 600;
+}
+
+.qe-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.65rem;
+  margin-bottom: 0.95rem;
+}
+
+.qe-usage-tile {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.65rem 0.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.qe-usage-tile.exhausted {
+  background: #fef2f2;
+  border-color: #fca5a5;
+}
+
+.qe-tile-k {
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.qe-tile-v {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.qe-tile-sub {
+  font-size: 0.69rem;
+  color: #64748b;
+}
+
+.qe-upgrade-hint {
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  padding: 0.75rem 0.9rem;
+}
+
+.qe-hint-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #3730a3;
+  margin-bottom: 0.2rem;
+}
+
+.qe-hint-sub {
+  font-size: 0.76rem;
+  color: #334155;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.qe-footer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .consistency-grid {
+    grid-template-columns: 1fr;
+  }
+  .qe-usage-grid {
+    grid-template-columns: 1fr;
+  }
+  .runtime-script-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ==========================================================================
    Print / PDF Stylesheet
    ========================================================================== */
 @media print {

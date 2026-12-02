@@ -441,9 +441,62 @@ def _build_profile_from_auth_and_fs(
     return user_obj, quota_obj, audits, token
 
 
-def check_guest_quota(visitor_key: str, kind: str, consume: bool = True) -> Tuple[bool, str, Dict[str, Any]]:
+def sign_quota_cookie(payload: Dict[str, Any]) -> str:
+    raw = _b64u_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(_bridge_signing_secret().encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"q1.{raw}.{sig}"
+
+
+def decode_quota_cookie(cookie_val: Optional[str]) -> Dict[str, Any]:
+    if not cookie_val or not cookie_val.startswith("q1."):
+        return {}
+    parts = cookie_val.split(".")
+    if len(parts) != 3:
+        return {}
+    _, raw, sig = parts
+    expected = hmac.new(_bridge_signing_secret().encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return {}
+    try:
+        parsed = json.loads(_b64u_decode(raw).decode("utf-8"))
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def sign_live_session_token(session_id: str, url: str) -> str:
+    exp = int(time.time()) + 600
+    msg = f"{session_id}|{url}|{exp}"
+    sig = hmac.new(_bridge_signing_secret().encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"lst.{exp}.{sig}"
+
+
+def verify_live_session_token(token: str, session_id: str, url: str) -> bool:
+    if not token or not token.startswith("lst."):
+        return False
+    parts = token.split(".")
+    if len(parts) != 3:
+        return False
+    _, exp_str, sig = parts
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    msg = f"{session_id}|{url}|{exp}"
+    expected = hmac.new(_bridge_signing_secret().encode("utf-8"), msg.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig)
+
+
+def check_guest_quota(
+    visitor_key: str,
+    kind: str,
+    consume: bool = True,
+    cookie_state: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str, Dict[str, Any]]:
     """
-    Enforces Freemium quotas:
+    Enforces Freemium quotas strictly across in-memory IP tracking AND HMAC-signed cookie state:
     - 3 Quick Checks per month
     - 1 Full Site Review per month
     - 5 Live Previews per month (max 1 Live Preview per day)
@@ -453,6 +506,15 @@ def check_guest_quota(visitor_key: str, kind: str, consume: bool = True) -> Tupl
     d_usage = rec["daily"].setdefault(day_key, {"quick": 0, "deep": 0, "live": 0})
     m_usage = rec["monthly"].setdefault(month_key, {"quick": 0, "deep": 0, "live": 0})
 
+    # Reconcile with HMAC-signed browser cookie so Vercel cold starts cannot reset guest quota
+    c_guest = (cookie_state or {}).get("guest") if isinstance(cookie_state, dict) else {}
+    if isinstance(c_guest, dict):
+        cd = (c_guest.get("daily") or {}).get(day_key, {})
+        cm = (c_guest.get("monthly") or {}).get(month_key, {})
+        for k_name in ("quick", "deep", "live"):
+            d_usage[k_name] = max(int(d_usage.get(k_name, 0)), int(cd.get(k_name, 0)))
+            m_usage[k_name] = max(int(m_usage.get(k_name, 0)), int(cm.get(k_name, 0)))
+
     rem_quick = max(0, 3 - int(m_usage.get("quick", 0)))
     rem_deep = max(0, 1 - int(m_usage.get("deep", 0)))
     rem_live_month = max(0, 5 - int(m_usage.get("live", 0)))
@@ -460,14 +522,17 @@ def check_guest_quota(visitor_key: str, kind: str, consume: bool = True) -> Tupl
     rem_live = min(rem_live_month, rem_live_day)
 
     snapshot = {
-        "plan": PLAN_CATALOG["free"],
+        "plan": dict(PLAN_CATALOG["free"], active=False),
         "dayKey": day_key,
         "monthKey": month_key,
+        "limits": {"quickPerMonth": 3, "deepPerMonth": 1, "livePerMonth": 5, "livePerDay": 1},
         "used": {
-            "quickMonth": m_usage.get("quick", 0),
-            "deepMonth": m_usage.get("deep", 0),
-            "liveMonth": m_usage.get("live", 0),
-            "liveToday": d_usage.get("live", 0),
+            "quickToday": int(d_usage.get("quick", 0)),
+            "deepToday": int(d_usage.get("deep", 0)),
+            "liveToday": int(d_usage.get("live", 0)),
+            "quickMonth": int(m_usage.get("quick", 0)),
+            "deepMonth": int(m_usage.get("deep", 0)),
+            "liveMonth": int(m_usage.get("live", 0)),
         },
         "remaining": {
             "quick": rem_quick,
@@ -494,7 +559,7 @@ def check_guest_quota(visitor_key: str, kind: str, consume: bool = True) -> Tupl
             oldest = next(iter(_GUEST_USAGE_STORE))
             if oldest != visitor_key:
                 _GUEST_USAGE_STORE.pop(oldest, None)
-        return check_guest_quota(visitor_key, "peek_none", consume=False)
+        return check_guest_quota(visitor_key, "peek_none", consume=False, cookie_state=None)
 
     return True, "Allowed", snapshot
 
@@ -735,22 +800,93 @@ def _handle_local_fallback(
                     pass
         return 200, {"success": True, "deletedCount": len(audits)}
 
-    # E. Quota Check & Consume
+    # E. Quota Check & Consume (Strictly persisted to Firestore url_analyzer_users/{uid})
     if clean_path == "api/url-analyzer/quota/check-and-consume" and method == "POST":
         kind = str(payload.get("kind") or "quick").lower()
         consume = payload.get("consume") is not False
+        if kind not in ("quick", "deep", "live"):
+            return 400, {"success": False, "error": "Invalid quota kind."}
         _, ua_doc = _fs_get_doc(f"url_analyzer_users/{uid}", fb_tok)
         snap = _compute_quota_dict(uid, ua_doc)
         if snap["remaining"].get(kind, 0) <= 0:
-            return 403, {"success": False, "allowed": False, "error": f"Quota limit reached for {kind} on {snap['plan']['name']}.", "quota": snap}
-        if consume and kind in ("quick", "deep", "live"):
+            p_name = snap["plan"]["name"]
+            if snap["plan"].get("id") == "free":
+                if kind == "quick":
+                    err_msg = "Monthly Freemium limit reached (3 Quick Checks/month). Upgrade to Go, Pro, or Plus for daily allowances."
+                elif kind == "deep":
+                    err_msg = "Monthly Freemium limit reached (1 Full Site Review/month). Upgrade to Go, Pro, or Plus for daily reviews."
+                else:
+                    err_msg = (
+                        "Daily Live Preview limit reached (1 Live Preview/day on Freemium; cap 5/month)."
+                        if snap["remaining"].get("liveToday", 0) <= 0
+                        else "Monthly Live Preview limit reached (5 Live Previews/month on Freemium)."
+                    )
+            else:
+                err_msg = f"Daily {kind.title()} limit reached on {p_name}. Upgrade or wait until midnight IST."
+            return 403, {"success": False, "allowed": False, "error": err_msg, "quota": snap}
+
+        if consume:
             day_key, month_key = _ist_keys()
+            ua_base = dict(ua_doc or {})
+            u_daily = dict(ua_base.get("usageDaily") or {})
+            u_monthly = dict(ua_base.get("usageMonthly") or {})
+            cur_d = dict(u_daily.get(day_key) or {})
+            cur_m = dict(u_monthly.get(month_key) or {})
+
+            # Also reconcile with in-memory fallback counts so concurrent calls never undercount
+            fb_d = (_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageDaily") or {}).get(day_key, {})
+            fb_m = (_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageMonthly") or {}).get(month_key, {})
+            next_d = {
+                "quick": max(int(cur_d.get("quick", 0)), int(fb_d.get("quick", 0))) + (1 if kind == "quick" else 0),
+                "deep": max(int(cur_d.get("deep", 0)), int(fb_d.get("deep", 0))) + (1 if kind == "deep" else 0),
+                "live": max(int(cur_d.get("live", 0)), int(fb_d.get("live", 0))) + (1 if kind == "live" else 0),
+            }
+            next_m = {
+                "quick": max(int(cur_m.get("quick", 0)), int(fb_m.get("quick", 0))) + (1 if kind == "quick" else 0),
+                "deep": max(int(cur_m.get("deep", 0)), int(fb_m.get("deep", 0))) + (1 if kind == "deep" else 0),
+                "live": max(int(cur_m.get("live", 0)), int(fb_m.get("live", 0))) + (1 if kind == "live" else 0),
+            }
+            u_daily[day_key] = next_d
+            u_monthly[month_key] = next_m
+
             u_rec = _AUTH_USAGE_FALLBACK.setdefault(uid, {"usageDaily": {}, "usageMonthly": {}})
-            d_u = u_rec["usageDaily"].setdefault(day_key, {"quick": 0, "deep": 0, "live": 0})
-            m_u = u_rec["usageMonthly"].setdefault(month_key, {"quick": 0, "deep": 0, "live": 0})
-            d_u[kind] = int(d_u.get(kind, 0)) + 1
-            m_u[kind] = int(m_u.get(kind, 0)) + 1
-            snap = _compute_quota_dict(uid, ua_doc)
+            u_rec["usageDaily"][day_key] = next_d
+            u_rec["usageMonthly"][month_key] = next_m
+
+            next_total_audits = int(ua_base.get("totalAuditsRun") or 0) + (0 if kind == "live" else 1)
+            next_total_live = int(ua_base.get("totalLivePreviewsRun") or 0) + (1 if kind == "live" else 0)
+            ua_base["usageDaily"] = u_daily
+            ua_base["usageMonthly"] = u_monthly
+            ua_base["totalAuditsRun"] = next_total_audits
+            ua_base["totalLivePreviewsRun"] = next_total_live
+
+            # Persist quota counters directly into Firestore (without touching activePlan/totalCoinsSpent)
+            if fb_tok:
+                try:
+                    patch_fields = {
+                        "uid": _to_fs_value(uid),
+                        "email": _to_fs_value(session.get("email", "")),
+                        "name": _to_fs_value(session.get("name", "Contributor")),
+                        "usageDaily": _to_fs_value(u_daily),
+                        "usageMonthly": _to_fs_value(u_monthly),
+                        "totalAuditsRun": _to_fs_value(next_total_audits),
+                        "totalLivePreviewsRun": _to_fs_value(next_total_live),
+                        "lastAuditAt": _to_fs_value(datetime.now(timezone.utc).isoformat()),
+                    }
+                    mask_params = "&".join(
+                        f"updateMask.fieldPaths={urllib.parse.quote(fp)}"
+                        for fp in ("uid", "email", "name", "usageDaily", "usageMonthly", "totalAuditsRun", "totalLivePreviewsRun", "lastAuditAt")
+                    )
+                    requests.patch(
+                        f"{FIRESTORE_DOC_BASE}/url_analyzer_users/{urllib.parse.quote(uid)}?{mask_params}",
+                        json={"fields": patch_fields},
+                        headers={"Authorization": f"Bearer {fb_tok}"},
+                        timeout=8,
+                    )
+                except Exception:
+                    pass
+
+            snap = _compute_quota_dict(uid, ua_base)
         return 200, {"success": True, "allowed": True, "quota": snap}
 
     # F. Manual Payment Request directly to Firestore url_analyzer_plan_requests

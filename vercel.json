@@ -1,9 +1,21 @@
 {
   "version": 2,
+  "functions": {
+    "api/browser.js": {
+      "maxDuration": 60
+    },
+    "api/index.py": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
     {
       "source": "/static/(.*)",
       "destination": "/static/$1"
+    },
+    {
+      "source": "/api/browser",
+      "destination": "/api/browser.js"
     },
     {
       "source": "/(.*)",

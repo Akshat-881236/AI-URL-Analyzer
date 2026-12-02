@@ -88,6 +88,7 @@ class SEOAnalyzer:
         images = self._extract_images()
         content = self._extract_content_and_links()
         runtime_rendering = self._extract_runtime_rendering()
+        metadata_consistency = self._analyze_metadata_consistency(metadata, runtime_rendering)
 
         # Run deterministic scoring checks
         checks, category_scores, overall_score = self._compute_scores_and_checks(
@@ -115,6 +116,7 @@ class SEOAnalyzer:
             },
             "category_scores": category_scores,
             "metadata": metadata,
+            "metadata_consistency": metadata_consistency,
             "headings": headings,
             "technical": technical,
             "images": images,
@@ -123,42 +125,214 @@ class SEOAnalyzer:
             "checks": checks,
         }
 
-    def _extract_metadata(self) -> dict:
+    @staticmethod
+    def _normalize_compare_tokens(text: str) -> list:
+        cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
+        return [tok for tok in cleaned.split() if len(tok) > 1]
+
+    @classmethod
+    def _pair_similarity_pct(cls, a: str, b: str) -> int:
+        a_s = (a or "").strip()
+        b_s = (b or "").strip()
+        if not a_s or not b_s:
+            return 0
+        if a_s.lower() == b_s.lower():
+            return 100
+        # Containment (e.g. Title has " — SiteName" suffix while og:title strips it)
+        a_low, b_low = a_s.lower(), b_s.lower()
+        if a_low in b_low or b_low in a_low:
+            shorter, longer = min(len(a_low), len(b_low)), max(1, max(len(a_low), len(b_low)))
+            return max(75, min(98, int(round(80 + 20 * (shorter / longer)))))
+        ta = set(cls._normalize_compare_tokens(a_s))
+        tb = set(cls._normalize_compare_tokens(b_s))
+        if not ta or not tb:
+            return 0
+        inter = len(ta & tb)
+        union = len(ta | tb)
+        jaccard = inter / max(1, union)
+        containment = inter / max(1, min(len(ta), len(tb)))
+        return int(round(100 * (0.55 * jaccard + 0.45 * containment)))
+
+    def _analyze_metadata_consistency(self, metadata: dict, runtime_rendering: dict) -> dict:
+        """
+        Standard Metadata Consistency Algorithm comparing runtime <title>, <meta name='description'>,
+        Open Graph (og:*), Twitter Cards (twitter:*), and canonical URLs, plus Static vs Runtime shifts.
+        """
+        static_html = self.fetch_data.get("static_html_content") or self.html
+        static_soup = BeautifulSoup(static_html, "html.parser")
+        static_meta = self._extract_metadata(soup_override=static_soup)
+
+        rt_title = metadata.get("title", "")
+        rt_desc = metadata.get("description", "")
+        og = metadata.get("open_graph") or {}
+        tw = metadata.get("twitter_card") or {}
+
+        og_title = og.get("og:title", "")
+        tw_title = tw.get("twitter:title", "")
+        og_desc = og.get("og:description", "")
+        tw_desc = tw.get("twitter:description", "")
+        og_url = og.get("og:url", "")
+        canon = metadata.get("canonical_url", "")
+        og_image = og.get("og:image", "")
+        tw_image = tw.get("twitter:image", "")
+        tw_card = tw.get("twitter:card", "")
+
+        def _row_status(primary: str, og_v: str, tw_v: str) -> tuple:
+            if not primary and not og_v and not tw_v:
+                return 0, "Missing", "Neither primary meta tag nor social tags are defined."
+            pairs = []
+            if primary and og_v:
+                pairs.append(self._pair_similarity_pct(primary, og_v))
+            if primary and tw_v:
+                pairs.append(self._pair_similarity_pct(primary, tw_v))
+            if og_v and tw_v and not primary:
+                pairs.append(self._pair_similarity_pct(og_v, tw_v))
+            if not pairs:
+                return (55 if primary else 35), "Partial", "Primary tag exists, but matching Open Graph / Twitter tags are not configured."
+            avg_sim = int(round(sum(pairs) / len(pairs)))
+            if avg_sim >= 80:
+                return avg_sim, "Aligned", "Consistent across SEO, Open Graph, and Twitter tags."
+            if avg_sim >= 50:
+                return avg_sim, "Partial Match", "Minor wording differences across Search, Open Graph, and Twitter metadata."
+            return avg_sim, "Mismatch", "Significant discrepancy between standard meta tags and social card tags."
+
+        title_sim, title_status, title_note = _row_status(rt_title, og_title, tw_title)
+        desc_sim, desc_status, desc_note = _row_status(rt_desc, og_desc, tw_desc)
+
+        # Canonical / URL consistency
+        url_targets = [u.rstrip("/") for u in (self.final_url, canon, og_url) if u]
+        if canon and og_url:
+            if canon.rstrip("/") == og_url.rstrip("/"):
+                url_sim, url_status, url_note = 100, "Aligned", "Canonical URL matches og:url cleanly."
+            else:
+                url_sim, url_status, url_note = 45, "Mismatch", "Canonical URL and og:url point to different addresses."
+        elif canon or og_url:
+            url_sim, url_status, url_note = 80, "Partial", f"{'Canonical' if canon else 'og:url'} is set; consider defining both identically."
+        else:
+            url_sim, url_status, url_note = 30, "Missing", "Neither rel='canonical' nor og:url is declared."
+
+        # Social media card image & card type
+        has_img = bool(og_image or tw_image)
+        if og_image and tw_image and tw_card:
+            social_sim, social_status, social_note = 100, "Aligned", f"Both og:image and twitter:image configured ({tw_card})."
+        elif has_img:
+            social_sim, social_status, social_note = 70, "Partial", "Preview image found, though either twitter:card or separate twitter:image is missing."
+        else:
+            social_sim, social_status, social_note = 25, "Missing", "No og:image or twitter:image configured for rich social link cards."
+
+        overall_score = int(round(0.35 * title_sim + 0.30 * desc_sim + 0.20 * url_sim + 0.15 * social_sim))
+        overall_label = "Aligned" if overall_score >= 80 else ("Minor Variance" if overall_score >= 55 else "Needs Alignment")
+
+        static_vs_runtime = {
+            "static_title": static_meta.get("title", ""),
+            "runtime_title": rt_title,
+            "title_changed": bool(rt_title and rt_title != static_meta.get("title", "")),
+            "static_description": static_meta.get("description", ""),
+            "runtime_description": rt_desc,
+            "description_changed": bool(rt_desc and rt_desc != static_meta.get("description", "")),
+            "og_changed": bool(og != (static_meta.get("open_graph") or {})),
+            "twitter_changed": bool(tw != (static_meta.get("twitter_card") or {})),
+            "static_og_count": len(static_meta.get("open_graph") or {}),
+            "runtime_og_count": len(og),
+            "static_twitter_count": len(static_meta.get("twitter_card") or {}),
+            "runtime_twitter_count": len(tw),
+        }
+
+        return {
+            "overall_consistency_score": overall_score,
+            "status": overall_label,
+            "channels": {
+                "title": rt_title,
+                "description": rt_desc,
+                "canonical_url": canon,
+                "open_graph": og,
+                "twitter_card": tw,
+            },
+            "comparisons": [
+                {
+                    "field": "Page Title",
+                    "primary_value": rt_title or "Missing",
+                    "og_value": og_title or "Missing",
+                    "twitter_value": tw_title or "Missing",
+                    "similarity_pct": title_sim,
+                    "status": title_status,
+                    "changed_at_runtime": static_vs_runtime["title_changed"],
+                    "note": title_note,
+                },
+                {
+                    "field": "Meta Description",
+                    "primary_value": rt_desc or "Missing",
+                    "og_value": og_desc or "Missing",
+                    "twitter_value": tw_desc or "Missing",
+                    "similarity_pct": desc_sim,
+                    "status": desc_status,
+                    "changed_at_runtime": static_vs_runtime["description_changed"],
+                    "note": desc_note,
+                },
+                {
+                    "field": "Canonical & OG URL",
+                    "primary_value": canon or self.final_url or "Missing",
+                    "og_value": og_url or "Missing",
+                    "twitter_value": tw.get("twitter:site") or "N/A",
+                    "similarity_pct": url_sim,
+                    "status": url_status,
+                    "changed_at_runtime": False,
+                    "note": url_note,
+                },
+                {
+                    "field": "Social Image & Card",
+                    "primary_value": "Configured" if has_img else "Missing",
+                    "og_value": og_image or "Missing",
+                    "twitter_value": tw_image or tw_card or "Missing",
+                    "similarity_pct": social_sim,
+                    "status": social_status,
+                    "changed_at_runtime": bool(static_vs_runtime["og_changed"] or static_vs_runtime["twitter_changed"]),
+                    "note": social_note,
+                },
+            ],
+            "static_vs_runtime": static_vs_runtime,
+        }
+
+    def _extract_metadata(self, soup_override=None) -> dict:
         """Extracts page title, descriptions, open graph, twitter cards, and canonical."""
-        title_tag = self.soup.find("title")
+        soup = soup_override if soup_override is not None else self.soup
+        title_tag = soup.find("title")
         title = title_tag.get_text(" ", strip=True) if title_tag else ""
 
         # Meta description
-        desc_tag = self.soup.find("meta", attrs={"name": re.compile(r"^description$", re.I)})
+        desc_tag = soup.find("meta", attrs={"name": re.compile(r"^description$", re.I)})
         description = desc_tag.get("content", "").strip() if desc_tag else ""
 
         # Canonical tag
-        canonical_tag = self.soup.find("link", attrs={"rel": re.compile(r"^canonical$", re.I)})
+        canonical_tag = soup.find("link", attrs={"rel": lambda r: r and any(str(x).lower() == "canonical" for x in (r if isinstance(r, list) else [r]))})
         canonical_url = canonical_tag.get("href", "").strip() if canonical_tag else ""
         if canonical_url:
             canonical_url = urljoin(self.final_url, canonical_url)
 
         # Meta Robots
-        robots_tag = self.soup.find("meta", attrs={"name": re.compile(r"^robots$", re.I)})
+        robots_tag = soup.find("meta", attrs={"name": re.compile(r"^robots$", re.I)})
         robots_content = robots_tag.get("content", "").strip() if robots_tag else ""
         robots_directives = [d.strip().lower() for d in robots_content.split(",") if d.strip()]
 
-        # Open Graph
+        # Open Graph & Twitter Card (case-insensitive across property and name)
         og_data = {}
-        for prop in ["title", "description", "image", "url", "type", "site_name"]:
-            tag = self.soup.find("meta", attrs={"property": f"og:{prop}"})
-            if tag and tag.get("content"):
-                og_data[f"og:{prop}"] = tag.get("content").strip()
-
-        # Twitter Card
         twitter_data = {}
-        for name in ["card", "title", "description", "image", "site", "creator"]:
-            tag = self.soup.find("meta", attrs={"name": f"twitter:{name}"})
-            if tag and tag.get("content"):
-                twitter_data[f"twitter:{name}"] = tag.get("content").strip()
+        for m in soup.find_all("meta"):
+            prop = (m.get("property") or "").strip().lower()
+            name = (m.get("name") or "").strip().lower()
+            content = (m.get("content") or "").strip()
+            if not content:
+                continue
+            key = prop or name
+            if key.startswith("og:"):
+                og_data[key] = content
+            elif name.startswith("twitter:"):
+                twitter_data[name] = content
+            elif prop.startswith("twitter:"):
+                twitter_data[prop] = content
 
         # HTML language
-        html_tag = self.soup.find("html")
+        html_tag = soup.find("html")
         lang = html_tag.get("lang", "").strip() if html_tag else ""
 
         return {
@@ -547,6 +721,26 @@ class SEOAnalyzer:
         elif len(external_scripts) > 0 and blocking_scripts == 0:
             insights.append("External scripts load asynchronously without delaying the initial view.")
 
+        rt_info = self.fetch_data.get("runtime_info") or {}
+        rt_scripts = rt_info.get("runtime_scripts")
+        rt_json_ld = rt_info.get("runtime_json_ld")
+        if rt_scripts is None or rt_json_ld is None:
+            try:
+                from services.runtime_renderer import compute_runtime_diffs
+                diffs = compute_runtime_diffs(
+                    self.fetch_data.get("static_html_content") or self.html,
+                    self.html,
+                    self.final_url,
+                )
+                rt_scripts = rt_scripts or diffs.get("runtime_scripts")
+                rt_json_ld = rt_json_ld or diffs.get("runtime_json_ld")
+            except Exception:
+                rt_scripts = rt_scripts or {}
+                rt_json_ld = rt_json_ld or {}
+
+        if (rt_scripts or {}).get("runtime_added_count", 0) > 0:
+            insights.append(f"Detected {rt_scripts['runtime_added_count']} script(s) dynamically added or injected after initial load.")
+
         return {
             "framework": framework,
             "framework_type": framework_type,
@@ -554,8 +748,11 @@ class SEOAnalyzer:
             "crawlability_verdict": verdict,
             "hydration_payload_detected": hydration_detected,
             "hydration_details": hydration_details,
-            "runtime_rendered": bool((self.fetch_data.get("runtime_info") or {}).get("runtime_rendered", False)),
-            "runtime_info": self.fetch_data.get("runtime_info"),
+            "runtime_rendered": bool(rt_info.get("runtime_rendered", False)),
+            "capture_engine": rt_info.get("capture_engine", "static_html"),
+            "runtime_info": rt_info,
+            "runtime_scripts": rt_scripts or {},
+            "runtime_json_ld": rt_json_ld or {},
             "script_metrics": {
                 "total_scripts": total_scripts,
                 "external_scripts": len(external_scripts),

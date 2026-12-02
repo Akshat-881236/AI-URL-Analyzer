@@ -636,6 +636,7 @@
           </div>
 
           <div class="card-body">
+            <div class="runtime-jsonld-summary hidden" id="runtimeJsonLdSummary"></div>
             <!-- Owner & Organization Highlights -->
             <div class="owner-org-section" id="ownerOrgSection">
               <h5 class="box-subheading">Owner, Author &amp; Organization Info</h5>
@@ -947,6 +948,40 @@
               <ul class="runtime-insights-list" id="runtimeInsightsList">
                 <!-- Populated via JS -->
               </ul>
+            </div>
+
+            <!-- Runtime-Added Scripts (Captured via DOM Observer & Static-vs-Runtime Diff) -->
+            <div class="runtime-scripts-diff-box" id="runtimeScriptsDiffBox">
+              <div class="runtime-diff-head">
+                <h5 class="box-subheading">Scripts Loaded at Runtime vs Initial HTML</h5>
+                <span class="badge-subtle" id="runtimeScriptsDiffBadge">0 added dynamically</span>
+              </div>
+              <div class="runtime-scripts-list" id="runtimeScriptsList">
+                <!-- Populated via JS -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Metadata & Social Tag Consistency Analysis -->
+        <div class="card metadata-consistency-card" id="metadataConsistencyCard">
+          <div class="card-header">
+            <div class="card-title-group">
+              <span class="card-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+              </span>
+              <div>
+                <h3 class="card-title">Runtime Metadata &amp; Social Tag Consistency Analysis</h3>
+                <span class="card-subtitle">Compares runtime Title, Meta Description, Open Graph (og:*), and Twitter Card (twitter:*) alignment</span>
+              </div>
+            </div>
+            <span class="badge-subtle" id="consistencyScoreBadge">Consistency: --%</span>
+          </div>
+
+          <div class="card-body">
+            <div class="consistency-shift-banner hidden" id="consistencyRuntimeShiftBanner"></div>
+            <div class="consistency-grid" id="metadataConsistencyGrid">
+              <!-- Populated via JS -->
             </div>
           </div>
         </div>
@@ -1439,6 +1474,43 @@
             <button type="submit" class="btn btn-primary btn-sm" id="btnSubmitManualPlan">Submit Proof for Admin Approval</button>
           </form>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Audit & Live Scan Quota Exceeded Modal -->
+  <div class="modal-backdrop hidden" id="quotaExceededModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog quota-exceeded-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title" id="qeModalHeaderTitle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+          <span id="qeModalTitleText">Quota Limit Reached</span>
+        </h4>
+        <button type="button" class="modal-close-btn" id="btnCloseQuotaExceeded">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="qe-hero" id="qeHeroBox">
+          <div class="qe-badges">
+            <span class="qe-kind-badge" id="qeKindBadge">Standard Quick Check</span>
+            <span class="qe-plan-badge" id="qeActivePlanBadge">Freemium Plan</span>
+          </div>
+          <p class="qe-reason-text" id="qeReasonText">You have reached your allowance for this audit type on your active plan.</p>
+          <div class="qe-reset-note" id="qeResetNote">Resets at next quota cycle</div>
+        </div>
+
+        <div class="qe-usage-grid" id="qeUsageGrid">
+          <!-- Populated dynamically with Used / Limit for Quick, Deep, Live -->
+        </div>
+
+        <div class="qe-upgrade-hint">
+          <div class="qe-hint-title">Need higher limits right now?</div>
+          <p class="qe-hint-sub">Upgrade to Go (Rs 99), Pro (Rs 199), or Plus (Rs 399) for 30 days using DPGCoins or manual UPI verification.</p>
+        </div>
+      </div>
+      <div class="modal-footer qe-footer-actions">
+        <button type="button" class="btn btn-secondary btn-sm hidden" id="btnQeSignIn">Sign In with DPGNotes</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btnQeDismiss">Close</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnQeUpgradePlan">View Plans &amp; Upgrade</button>
       </div>
     </div>
   </div>

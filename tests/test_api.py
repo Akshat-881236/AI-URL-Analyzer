@@ -604,3 +604,135 @@ def test_dpgnotes_login_and_sso_fallback_when_render_404(mock_req, mock_post, cl
         assert body["token"].startswith("ua2.")
 
 
+def test_strict_cookie_quota_enforcement_and_live_step_guard(client):
+    """Verify HMAC-signed quota cookie survives server memory clears and /step enforces live_token."""
+    from services.dpgnotes_bridge import _GUEST_USAGE_STORE, _ist_keys, check_guest_quota, decode_quota_cookie, sign_quota_cookie
+
+    _GUEST_USAGE_STORE.clear()
+    day_k, mon_k = _ist_keys()
+    cookie_val = sign_quota_cookie({
+        "guest": {
+            "daily": {day_k: {"quick": 3, "deep": 1, "live": 1}},
+            "monthly": {mon_k: {"quick": 3, "deep": 1, "live": 1}},
+        }
+    })
+    decoded = decode_quota_cookie(cookie_val)
+    assert decoded["guest"]["monthly"][mon_k]["quick"] == 3
+
+    # Even with cleared in-memory store, cookie state strictly blocks 4th quick audit, 2nd deep audit, 2nd live today
+    ok_q, _, _ = check_guest_quota("ip:fresh_lambda", "quick", consume=True, cookie_state=decoded)
+    ok_d, _, _ = check_guest_quota("ip:fresh_lambda", "deep", consume=True, cookie_state=decoded)
+    ok_l, _, _ = check_guest_quota("ip:fresh_lambda", "live", consume=True, cookie_state=decoded)
+    assert ok_q is False
+    assert ok_d is False
+    assert ok_l is False
+
+    # Test /analyze returns 403 QuotaExceeded + quota_kind when cookie already exhausted
+    client.set_cookie("aiua_quota_v1", cookie_val)
+    res_q = client.post("/analyze", json={"url": "https://example.com", "crawl_mode": "standard", "enforce_quota": True})
+    assert res_q.status_code == 403
+    q_err = res_q.get_json()
+    assert q_err["error_type"] == "QuotaExceeded"
+    assert q_err["quota_kind"] == "quick"
+
+    # Verify /api/live-audit/step enforces valid live_token when TESTING is False
+    prev_testing = client.application.config.get("TESTING")
+    client.application.config["TESTING"] = False
+    try:
+        res_unauth_step = client.post("/api/live-audit/step", json={"session_id": "forged_sess", "url": "https://example.com", "step": 2})
+        assert res_unauth_step.status_code == 403
+        assert res_unauth_step.get_json()["error_type"] == "QuotaExceeded"
+    finally:
+        client.application.config["TESTING"] = prev_testing
+
+
+def test_runtime_diff_and_metadata_consistency_algorithms():
+    """Verify static-vs-runtime script/JSON-LD diffing and Title/Desc/OG/Twitter consistency scoring."""
+    from services.runtime_renderer import compute_runtime_diffs
+    from services.seo_analyzer import SEOAnalyzer
+
+    static_html = """<!doctype html><html lang="en"><head>
+      <title>Loading Document...</title>
+      <script src="https://example.com/boot.js"></script>
+    </head><body><h1>Loading</h1></body></html>"""
+
+    rendered_html = """<!doctype html><html lang="en"><head>
+      <title>Expert Systems Notes — DPGNotes</title>
+      <meta name="description" content="Handwritten solutions for Expert Systems architecture and perceptron questions." />
+      <link rel="canonical" href="https://example.com/notes/123" />
+      <meta property="og:title" content="Expert Systems Notes | DPGNotes" />
+      <meta property="og:description" content="Handwritten solutions for Expert Systems architecture and perceptron questions." />
+      <meta property="og:url" content="https://example.com/notes/123" />
+      <meta property="og:image" content="https://example.com/cover.png" />
+      <meta property="twitter:card" content="summary_large_image" />
+      <meta name="twitter:title" content="Expert Systems Notes | DPGNotes" />
+      <meta name="twitter:description" content="Handwritten solutions for Expert Systems architecture and perceptron questions." />
+      <meta name="twitter:image" content="https://example.com/cover.png" />
+      <script src="https://example.com/boot.js"></script>
+      <script src="https://cdn.example.com/firestore-viewer.js" defer></script>
+      <script type="application/ld+json">{"@context":"https://schema.org","@type":"Article","name":"Expert Systems Notes"}</script>
+    </head><body><h1>Expert Systems Notes</h1><p>Comprehensive architectural breakdown.</p></body></html>"""
+
+    diffs = compute_runtime_diffs(
+        static_html,
+        rendered_html,
+        "https://example.com/notes/123",
+        observer_scripts=[{"src": "https://cdn.example.com/firestore-viewer.js"}],
+        observer_ld=[{"raw": '{"@context":"https://schema.org","@type":"Article","name":"Expert Systems Notes"}'}],
+    )
+    assert diffs["runtime_scripts"]["total_static_scripts"] == 1
+    assert diffs["runtime_scripts"]["total_runtime_scripts"] == 2
+    assert diffs["runtime_scripts"]["runtime_added_count"] == 1
+    assert diffs["runtime_scripts"]["runtime_added_scripts"][0]["added_at_runtime"] is True
+    assert diffs["runtime_json_ld"]["total_static_ld"] == 0
+    assert diffs["runtime_json_ld"]["total_runtime_ld"] == 1
+    assert diffs["runtime_json_ld"]["runtime_added_count"] == 1
+
+    analysis = SEOAnalyzer({
+        "submitted_url": "https://example.com/notes/123",
+        "final_url": "https://example.com/notes/123",
+        "status_code": 200,
+        "is_https": True,
+        "response_time_ms": 120.0,
+        "html_content": rendered_html,
+        "static_html_content": static_html,
+        "runtime_info": {
+            "runtime_rendered": True,
+            "capture_engine": "playwright_chromium",
+            "static_title": "Loading Document...",
+            "runtime_title": "Expert Systems Notes — DPGNotes",
+            "title_changed_at_runtime": True,
+            "description_changed_at_runtime": True,
+            "schemas_added_at_runtime": 1,
+            "runtime_scripts": diffs["runtime_scripts"],
+            "runtime_json_ld": diffs["runtime_json_ld"],
+        },
+    }).analyze()
+
+    mc = analysis["metadata_consistency"]
+    assert mc["overall_consistency_score"] >= 85
+    assert mc["status"] == "Aligned"
+    assert mc["static_vs_runtime"]["title_changed"] is True
+    assert mc["static_vs_runtime"]["description_changed"] is True
+    assert analysis["runtime_rendering"]["runtime_scripts"]["runtime_added_count"] == 1
+    assert analysis["runtime_rendering"]["runtime_json_ld"]["runtime_added_count"] == 1
+
+
+def test_quota_exceeded_modal_and_consistency_markup(client):
+    """Ensure Quota Exceeded modal, Consistency Analysis card, and Runtime Scripts/JSON-LD sections are rendered."""
+    res = client.get("/")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    for marker in [
+        'id="quotaExceededModal"',
+        'id="qeUsageGrid"',
+        'id="btnQeUpgradePlan"',
+        'id="metadataConsistencyCard"',
+        'id="metadataConsistencyGrid"',
+        'id="runtimeScriptsDiffBox"',
+        'id="runtimeJsonLdSummary"',
+    ]:
+        assert marker in html
+
+
+

@@ -592,16 +592,25 @@ class LiveSnapshotEngine:
             screenshot_b64=shot_b64,
         )
 
-    def start_progressive_session(self, url: str, initial_html: str = "", stream_steps: bool = False) -> Dict[str, Any]:
+    def start_progressive_session(
+        self,
+        url: str,
+        initial_html: str = "",
+        stream_steps: bool = False,
+        worker_base_url: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Starts a 15-snapshot virtual background capture session across 75 seconds (5s interval):
-        - When Chromium/Playwright is available, runs real progressive browser screenshots across 75s.
-        - When `stream_steps=True` in serverless mode, initializes the Virtual Web Loader context
-          and returns Frame 1 so `/api/live-audit/step` streams Frames 2..15 every 5 seconds.
-        - Otherwise completes the full 15-frame batch cleanly.
+        - When Chromium/Playwright is available directly, runs real progressive browser screenshots across 75s.
+        - When `stream_steps=True` in serverless mode (Vercel Node Chromium worker or preview fallback),
+          captures Frame 1 immediately and returns `streaming_steps` so `/api/live-audit/step`
+          captures real Chromium Base64 screenshots for Frames 2..15 every 5 seconds.
         """
+        from services.runtime_renderer import resolve_browser_worker_url
+
         session_id = f"live_{uuid.uuid4().hex[:12]}"
         use_browser = self.can_use_playwright()
+        worker_url = resolve_browser_worker_url(worker_base_url)
 
         with self._sessions_lock:
             self._sessions[session_id] = {
@@ -614,7 +623,7 @@ class LiveSnapshotEngine:
                 "captured_snapshots_count": 0,
                 "snapshots": [],
                 "comparison": None,
-                "capture_mode": "virtual_browser" if use_browser else ("virtual_step_stream" if stream_steps else "virtual_preview"),
+                "capture_mode": "virtual_browser" if (use_browser or worker_url) else ("virtual_step_stream" if stream_steps else "virtual_preview"),
                 "error": None,
             }
             if len(self._sessions) > 40:
@@ -624,17 +633,24 @@ class LiveSnapshotEngine:
 
         if not use_browser:
             if stream_steps:
+                snap1_dict = self._capture_worker_or_virtual_step(
+                    step_num=1,
+                    url=url,
+                    html_or_ctx=initial_html,
+                    worker_base_url=worker_base_url,
+                )
                 ctx = self._extract_virtual_loader_context(url, initial_html)
-                snap1 = self.build_virtual_step_snapshot(1, url, ctx)
                 with self._sessions_lock:
                     self._sessions[session_id].update({
                         "status": "streaming_steps",
                         "captured_snapshots_count": 1,
-                        "snapshots": [snap1.to_dict()],
+                        "snapshots": [snap1_dict],
                         "_ctx": ctx,
+                        "_worker_base_url": worker_base_url,
                     })
                 out = dict(self._sessions[session_id])
                 out.pop("_ctx", None)
+                out.pop("_worker_base_url", None)
                 return out
 
             result = self.run_temporal_audit(url, initial_html=initial_html)
@@ -681,7 +697,71 @@ class LiveSnapshotEngine:
         with self._sessions_lock:
             out = dict(self._sessions[session_id])
             out.pop("_ctx", None)
+            out.pop("_worker_base_url", None)
             return out
+
+    def _capture_worker_or_virtual_step(
+        self,
+        step_num: int,
+        url: str,
+        html_or_ctx: Any,
+        worker_base_url: Optional[str] = None,
+        prev_hash: str = "",
+    ) -> Dict[str, Any]:
+        """Captures a genuine Chromium Base64 screenshot via serverless worker, falling back to virtual preview."""
+        from services.runtime_renderer import call_serverless_browser_worker
+
+        i = max(1, min(self.expected_snapshots, int(step_num)))
+        elapsed = self._elapsed_for_step(i)
+        worker_res = call_serverless_browser_worker(
+            "live_step",
+            url,
+            worker_base_url=worker_base_url,
+            step=i,
+            timeout=22,
+        )
+        if worker_res and worker_res.get("screenshot_b64"):
+            metrics = worker_res.get("metrics") or {}
+            title = metrics.get("title") or "Web Page"
+            elem_cnt = int(metrics.get("elements") or 0)
+            link_cnt = int(metrics.get("links") or 0)
+            ready_st = metrics.get("readyState") or "complete"
+            sig_payload = f"{title}|{elem_cnt}|{link_cnt}|{metrics.get('bodyLen', 0)}|{ready_st}|{i if i in (7, 10, 13, 15) else 0}"
+            snap_hash = hashlib.sha256(sig_payload.encode("utf-8")).hexdigest()
+            mutated = 0 if (i == 1 or not prev_hash) else (1 if snap_hash != prev_hash else 0)
+            now_ms = int(time.time() * 1000)
+            snap_dict = DomSnapshot(
+                snapshot_number=i,
+                elapsed_seconds=elapsed,
+                timestamp_iso=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ms / 1000)),
+                timestamp_ms=now_ms,
+                url=metrics.get("url") or url,
+                page_title=title,
+                dom_ready_state=ready_st,
+                document_visibility="visible",
+                dimensions={"width": 1280, "height": 800},
+                dom_element_count=elem_cnt,
+                resource_count=int(metrics.get("scripts") or 0) + int(metrics.get("styles") or 0) + int(metrics.get("images") or 0),
+                script_count=int(metrics.get("scripts") or 0),
+                stylesheet_count=int(metrics.get("styles") or 0),
+                image_count=int(metrics.get("images") or 0),
+                link_count=link_cnt,
+                form_count=int(metrics.get("forms") or 0),
+                mutation_count=mutated,
+                console_errors=list(worker_res.get("console_errors") or [])[:10],
+                merkle_root_hash=snap_hash,
+                root_node=None,
+                screenshot_b64=worker_res["screenshot_b64"],
+            ).to_dict()
+            snap_dict["capture_engine"] = "virtual_browser"
+            snap_dict["runtime_scripts_count"] = int(metrics.get("runtimeScriptsCount") or 0)
+            snap_dict["json_ld_count"] = int(metrics.get("ldCount") or 0)
+            return snap_dict
+
+        snap = self.build_virtual_step_snapshot(i, url, html_or_ctx)
+        out = snap.to_dict()
+        out["capture_engine"] = "virtual_preview"
+        return out
 
     @classmethod
     def get_progressive_session(cls, session_id: str) -> Optional[Dict[str, Any]]:
@@ -691,6 +771,7 @@ class LiveSnapshotEngine:
                 return None
             out = dict(sess)
             out["has_ctx"] = bool(out.pop("_ctx", None))
+            out.pop("_worker_base_url", None)
             return out
 
     @classmethod
@@ -700,24 +781,35 @@ class LiveSnapshotEngine:
         step: int,
         url: str = "",
         initial_html: str = "",
+        worker_base_url: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Captures and appends a single Virtual Web Loader frame (1..15) every 5s up to 75s."""
+        """Captures and appends a single frame (1..15) every 5s up to 75s using real Chromium when available."""
         engine = cls(observation_seconds=75, interval_seconds=5.0)
         step_clamped = max(1, min(engine.expected_snapshots, int(step)))
 
         ctx = None
         target_url = url
+        saved_worker_url = worker_base_url
+        prev_hash = ""
         with cls._sessions_lock:
             sess = cls._sessions.get(session_id) if session_id else None
             if sess:
                 ctx = sess.get("_ctx")
                 target_url = target_url or sess.get("session_url", "")
+                saved_worker_url = saved_worker_url or sess.get("_worker_base_url")
+                if sess.get("snapshots"):
+                    prev_hash = sess["snapshots"][-1].get("merkle_root_hash", "")
 
         if not ctx:
             ctx = engine._extract_virtual_loader_context(target_url, initial_html)
 
-        snap = engine.build_virtual_step_snapshot(step_clamped, target_url, ctx)
-        snap_dict = snap.to_dict()
+        snap_dict = engine._capture_worker_or_virtual_step(
+            step_num=step_clamped,
+            url=target_url,
+            html_or_ctx=ctx,
+            worker_base_url=saved_worker_url,
+            prev_hash=prev_hash,
+        )
         is_last = step_clamped >= engine.expected_snapshots
 
         if session_id:
@@ -732,10 +824,12 @@ class LiveSnapshotEngine:
                     "captured_snapshots_count": 0,
                     "snapshots": [],
                     "comparison": None,
-                    "capture_mode": "virtual_step_stream",
+                    "capture_mode": "virtual_browser" if snap_dict.get("capture_engine") == "virtual_browser" else "virtual_step_stream",
                     "error": None,
                 })
                 sess["_ctx"] = ctx
+                if saved_worker_url:
+                    sess["_worker_base_url"] = saved_worker_url
                 existing = [s for s in sess.get("snapshots", []) if s.get("snapshot_number") != step_clamped]
                 existing.append(snap_dict)
                 existing.sort(key=lambda s: int(s.get("snapshot_number") or 0))
@@ -750,6 +844,7 @@ class LiveSnapshotEngine:
             "interval_seconds": 5.0,
             "observation_seconds": 75,
             "status": "completed" if is_last else "streaming_steps",
+            "capture_engine": snap_dict.get("capture_engine", "virtual_preview"),
             "snapshot": snap_dict,
         }
 
@@ -828,6 +923,11 @@ class LiveSnapshotEngine:
                     viewport={"width": 1280, "height": 800},
                     user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                 )
+                try:
+                    from services.runtime_renderer import PLAYWRIGHT_OBSERVER_INIT_SCRIPT
+                    context.add_init_script(PLAYWRIGHT_OBSERVER_INIT_SCRIPT)
+                except Exception:
+                    pass
                 page = context.new_page()
                 console_errors: List[str] = []
                 page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
@@ -843,6 +943,22 @@ class LiveSnapshotEngine:
                     if i == 1 and self.observation_seconds == 75:
                         time.sleep(max(0.2, self.interval_seconds))
                     elapsed = self._elapsed_for_step(i)
+
+                    if 7 <= i <= 13:
+                        try:
+                            page.evaluate("""(stepIdx) => {
+                                const maxH = Math.max(0, (document.documentElement.scrollHeight || 800) - 800);
+                                if (maxH > 100) {
+                                    window.scrollTo({ top: Math.round(maxH * ((stepIdx - 6) / 8)), behavior: 'instant' });
+                                }
+                            }""", i)
+                        except Exception:
+                            pass
+                    elif i >= 14:
+                        try:
+                            page.evaluate("() => window.scrollTo({ top: 0, behavior: 'instant' })")
+                        except Exception:
+                            pass
 
                     try:
                         metrics = page.evaluate("""() => ({

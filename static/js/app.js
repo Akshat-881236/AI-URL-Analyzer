@@ -620,8 +620,111 @@ document.addEventListener("DOMContentLoaded", () => {
     const lMoRem = Math.max(0, 5 - g.liveMonth);
     return {
       plan: { id: "free", name: "Freemium", active: false },
+      used: {
+        quickToday: g.quickMonth,
+        deepToday: g.deepMonth,
+        liveToday: g.liveToday,
+        quickMonth: g.quickMonth,
+        deepMonth: g.deepMonth,
+        liveMonth: g.liveMonth
+      },
+      limits: { quickPerMonth: 3, deepPerMonth: 1, livePerMonth: 5, livePerDay: 1 },
       remaining: { quick: qRem, deep: dRem, live: Math.min(lDayRem, lMoRem), liveToday: lDayRem, liveMonth: lMoRem }
     };
+  }
+
+  /**
+   * Dedicated Per-Audit / Per-Live-Scan Quota Exceeded Modal
+   */
+  function openQuotaExceededModal(quotaKind = "quick", overrideQuota = null, reasonText = "") {
+    const modal = document.getElementById("quotaExceededModal");
+    if (!modal) {
+      openPlanUpgradeModal();
+      return;
+    }
+    const q = overrideQuota || getCurrentQuotaDisplay();
+    const plan = q.plan || { id: "free", name: "Freemium", active: false };
+    const rem = q.remaining || {};
+    const used = q.used || {};
+    const lim = q.limits || {};
+    const isPaid = Boolean(plan.active);
+
+    const kindMeta = {
+      quick: {
+        badge: "Standard Quick Check",
+        title: "Quick Audit Quota Exceeded",
+        defaultMsg: isPaid
+          ? `You have used all ${lim.quickPerDay || 5} Quick Checks allowed today on your ${plan.name}.`
+          : "You have used all 3 Free Quick Checks included this month on Freemium."
+      },
+      deep: {
+        badge: "Deep Agentic Crawl",
+        title: "Full Site Review Quota Exceeded",
+        defaultMsg: isPaid
+          ? `You have used all ${lim.deepPerDay || 3} Full Site Reviews allowed today on your ${plan.name}.`
+          : "You have used the 1 Free Full Site Review included this month on Freemium."
+      },
+      live: {
+        badge: "Live Page Preview (75s)",
+        title: "Live Preview Quota Exceeded",
+        defaultMsg: isPaid
+          ? `You have used all ${lim.livePerDay || 1} Live Page Previews allowed today on your ${plan.name}.`
+          : ((rem.liveToday ?? 1) <= 0
+              ? "You have used today's 1 Free Live Preview (Freemium allows 1/day and up to 5/month)."
+              : "You have reached all 5 Free Live Previews allowed this month on Freemium.")
+      }
+    }[quotaKind] || {
+      badge: "Audit Quota",
+      title: "Quota Limit Reached",
+      defaultMsg: "Your plan limit for this operation has been reached."
+    };
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt("qeModalTitleText", kindMeta.title);
+    setTxt("qeKindBadge", kindMeta.badge);
+    setTxt("qeActivePlanBadge", dpgSessionToken ? `${plan.name}${isPaid && plan.daysRemaining ? ` (${plan.daysRemaining}d left)` : ""}` : "Guest Freemium");
+    setTxt("qeReasonText", reasonText || kindMeta.defaultMsg);
+    setTxt("qeResetNote", isPaid
+      ? "Daily allowance resets automatically at 12:00 AM IST."
+      : (quotaKind === "live" && (rem.liveToday ?? 1) <= 0 && (rem.liveMonth ?? 0) > 0
+          ? "Daily Live Preview cap resets at 12:00 AM IST (monthly cap: 5/month)."
+          : "Monthly Freemium allowances reset on the 1st of next month IST."));
+
+    const grid = document.getElementById("qeUsageGrid");
+    if (grid) {
+      const qLimVal = isPaid ? (lim.quickPerDay || 5) : 3;
+      const dLimVal = isPaid ? (lim.deepPerDay || 3) : 1;
+      const lLimVal = isPaid ? (lim.livePerDay || 1) : 1;
+      const qUsedVal = isPaid ? (used.quickToday || 0) : (used.quickMonth || 0);
+      const dUsedVal = isPaid ? (used.deepToday || 0) : (used.deepMonth || 0);
+      const lUsedVal = used.liveToday || 0;
+
+      grid.innerHTML = `
+        <div class="qe-usage-tile ${quotaKind === "quick" || (rem.quick ?? 1) <= 0 ? "exhausted" : ""}">
+          <span class="qe-tile-k">Quick Checks</span>
+          <span class="qe-tile-v">${qUsedVal} / ${qLimVal}</span>
+          <span class="qe-tile-sub">${isPaid ? "Per day" : "Per month"} • ${rem.quick ?? 0} left</span>
+        </div>
+        <div class="qe-usage-tile ${quotaKind === "deep" || (rem.deep ?? 1) <= 0 ? "exhausted" : ""}">
+          <span class="qe-tile-k">Full Site Reviews</span>
+          <span class="qe-tile-v">${dUsedVal} / ${dLimVal}</span>
+          <span class="qe-tile-sub">${isPaid ? "Per day" : "Per month"} • ${rem.deep ?? 0} left</span>
+        </div>
+        <div class="qe-usage-tile ${quotaKind === "live" || (rem.live ?? 1) <= 0 ? "exhausted" : ""}">
+          <span class="qe-tile-k">Live Previews</span>
+          <span class="qe-tile-v">${lUsedVal} / ${lLimVal} today</span>
+          <span class="qe-tile-sub">${isPaid ? "Daily cap" : `${used.liveMonth || 0} / 5 this month`}</span>
+        </div>
+      `;
+    }
+
+    const signBtn = document.getElementById("btnQeSignIn");
+    if (signBtn) {
+      if (dpgSessionToken) signBtn.classList.add("hidden");
+      else signBtn.classList.remove("hidden");
+    }
+
+    modal.classList.remove("hidden");
   }
 
   function updateQuotaAndAuthUI() {
@@ -801,6 +904,16 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.getElementById("btnCloseDpgAuth")?.addEventListener("click", () => dpgAuthModal?.classList.add("hidden"));
   document.getElementById("btnClosePlanModal")?.addEventListener("click", () => planUpgradeModal?.classList.add("hidden"));
+  document.getElementById("btnCloseQuotaExceeded")?.addEventListener("click", () => document.getElementById("quotaExceededModal")?.classList.add("hidden"));
+  document.getElementById("btnQeDismiss")?.addEventListener("click", () => document.getElementById("quotaExceededModal")?.classList.add("hidden"));
+  document.getElementById("btnQeUpgradePlan")?.addEventListener("click", () => {
+    document.getElementById("quotaExceededModal")?.classList.add("hidden");
+    openPlanUpgradeModal();
+  });
+  document.getElementById("btnQeSignIn")?.addEventListener("click", () => {
+    document.getElementById("quotaExceededModal")?.classList.add("hidden");
+    openDpgAuthModal();
+  });
 
   // SSO Popup Login
   document.getElementById("btnDpgSsoPopup")?.addEventListener("click", () => {
@@ -1023,13 +1136,11 @@ document.addEventListener("DOMContentLoaded", () => {
     // Pre-check quota cleanly before leaving current view
     const qState = getCurrentQuotaDisplay();
     if (quotaKind === "quick" && (qState.remaining?.quick ?? 1) <= 0) {
-      openPlanUpgradeModal();
-      CustomModal.alert("Quick Check Quota Reached", "You have reached your Quick Check limit. Sign in with DPGNotes or upgrade to Go, Pro, or Plus for daily audits.");
+      openQuotaExceededModal("quick", qState);
       return;
     }
     if (quotaKind === "deep" && (qState.remaining?.deep ?? 1) <= 0) {
-      openPlanUpgradeModal();
-      CustomModal.alert("Full Site Review Quota Reached", "You have reached your Full Site Review limit. Sign in with DPGNotes or upgrade to Go, Pro, or Plus for daily reviews.");
+      openQuotaExceededModal("deep", qState);
       return;
     }
 
@@ -1106,7 +1217,9 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         if (data.error_type === "QuotaExceeded") {
-          openPlanUpgradeModal();
+          if (data.quota) dpgQuotaState = data.quota;
+          updateQuotaAndAuthUI();
+          openQuotaExceededModal(data.quota_kind || quotaKind, data.quota || null, data.error);
         }
         throw new Error(data.error || `HTTP error ${response.status}`);
       }
@@ -1408,6 +1521,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Full-Stack Runtime Rendering
     renderRuntimeRendering(data.runtime_rendering || {});
+
+    // Metadata & Social Tag Consistency Analysis
+    renderMetadataConsistency(data.metadata_consistency || null);
 
     // Deep Agentic Multi-Page Architecture
     renderAgenticArchitecture(data.site_architecture);
@@ -1841,6 +1957,149 @@ document.addEventListener("DOMContentLoaded", () => {
         list.appendChild(li);
       });
     }
+
+    // Runtime-Added Scripts vs Initial Static Scripts
+    const rtScripts = runtime.runtime_scripts || {};
+    const diffBadge = document.getElementById("runtimeScriptsDiffBadge");
+    const addedCount = Number(rtScripts.runtime_added_count || 0);
+    if (diffBadge) {
+      diffBadge.textContent = addedCount > 0
+        ? `${addedCount} added at runtime`
+        : `${rtScripts.total_runtime_scripts ?? (scripts.total_scripts || 0)} initial scripts`;
+    }
+    const scriptsListEl = document.getElementById("runtimeScriptsList");
+    if (scriptsListEl) {
+      scriptsListEl.innerHTML = "";
+      const entries = (rtScripts.runtime_added_scripts && rtScripts.runtime_added_scripts.length > 0)
+        ? rtScripts.runtime_added_scripts
+        : (rtScripts.all_scripts || []).slice(0, 12);
+      if (entries.length === 0) {
+        scriptsListEl.innerHTML = `<div class="text-muted" style="font-size:0.78rem;">No external or inline scripts detected on this page.</div>`;
+      } else {
+        entries.forEach((sc) => {
+          const row = document.createElement("div");
+          row.className = `runtime-script-row${sc.added_at_runtime ? " is-dynamic" : ""}`;
+
+          const srcSpan = document.createElement("span");
+          srcSpan.className = "runtime-script-src";
+          srcSpan.textContent = sc.src || (sc.inline_preview ? `Inline: ${sc.inline_preview}` : "(Inline Script)");
+          srcSpan.title = sc.src || sc.inline_preview || "Inline Script";
+
+          const metaWrap = document.createElement("div");
+          metaWrap.className = "runtime-script-meta";
+
+          const originTag = document.createElement("span");
+          originTag.className = "badge-static-html";
+          originTag.textContent = `${sc.origin || "Script"} • ${sc.load_strategy || "sync"}`;
+
+          const statusTag = document.createElement("span");
+          statusTag.className = sc.added_at_runtime ? "badge-runtime-injected" : "badge-static-html";
+          statusTag.textContent = sc.added_at_runtime ? "Added at Runtime" : "Static HTML";
+
+          metaWrap.appendChild(originTag);
+          metaWrap.appendChild(statusTag);
+          row.appendChild(srcSpan);
+          row.appendChild(metaWrap);
+          scriptsListEl.appendChild(row);
+        });
+      }
+    }
+  }
+
+  /**
+   * Render Metadata & Social Tag Consistency Analysis
+   */
+  function renderMetadataConsistency(consistency) {
+    const card = document.getElementById("metadataConsistencyCard");
+    if (!card) return;
+    if (!consistency || !Array.isArray(consistency.comparisons)) {
+      card.classList.add("hidden");
+      return;
+    }
+    card.classList.remove("hidden");
+
+    const score = Number(consistency.overall_consistency_score ?? 0);
+    const badge = document.getElementById("consistencyScoreBadge");
+    if (badge) {
+      badge.textContent = `Consistency: ${score}% (${consistency.status || "Reviewed"})`;
+      badge.style.background = score >= 80 ? "var(--success-bg)" : (score >= 55 ? "var(--warning-bg)" : "var(--danger-bg)");
+      badge.style.color = score >= 80 ? "var(--success-text)" : (score >= 55 ? "var(--warning-text)" : "var(--danger-text)");
+    }
+
+    const shiftEl = document.getElementById("consistencyRuntimeShiftBanner");
+    const sv = consistency.static_vs_runtime || {};
+    if (shiftEl) {
+      if (sv.title_changed || sv.description_changed || sv.og_changed || sv.twitter_changed) {
+        shiftEl.classList.remove("hidden");
+        const parts = [];
+        if (sv.title_changed) {
+          parts.push(`Title updated at runtime ("${sv.static_title || "Empty"}" -> "${sv.runtime_title}")`);
+        }
+        if (sv.description_changed) {
+          parts.push("Meta description populated at runtime");
+        }
+        if (sv.og_changed || sv.twitter_changed) {
+          parts.push(`Social tags hydrated (${sv.runtime_og_count || 0} OG, ${sv.runtime_twitter_count || 0} Twitter)`);
+        }
+        shiftEl.textContent = `Runtime Metadata Hydration Detected: ${parts.join(" • ")}.`;
+      } else {
+        shiftEl.classList.add("hidden");
+      }
+    }
+
+    const grid = document.getElementById("metadataConsistencyGrid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    consistency.comparisons.forEach((cmp) => {
+      const box = document.createElement("div");
+      box.className = "consistency-card";
+
+      const top = document.createElement("div");
+      top.className = "consistency-card-top";
+
+      const title = document.createElement("span");
+      title.className = "consistency-field-name";
+      title.textContent = cmp.field;
+
+      const pill = document.createElement("span");
+      const sim = Number(cmp.similarity_pct || 0);
+      pill.className = `consistency-score-pill ${sim >= 80 ? "good" : (sim >= 50 ? "warn" : "poor")}`;
+      pill.textContent = `${sim}% • ${cmp.status || "Reviewed"}`;
+
+      top.appendChild(title);
+      top.appendChild(pill);
+      box.appendChild(top);
+
+      const channels = document.createElement("div");
+      channels.className = "consistency-channels";
+      const rows = [
+        { k: "Runtime HTML Tag", v: cmp.primary_value },
+        { k: "Open Graph (og:*)", v: cmp.og_value },
+        { k: "Twitter Card (twitter:*)", v: cmp.twitter_value }
+      ];
+      rows.forEach((r) => {
+        const cr = document.createElement("div");
+        cr.className = "consistency-channel-row";
+        const ck = document.createElement("span");
+        ck.className = "cc-label";
+        ck.textContent = r.k;
+        const cv = document.createElement("span");
+        cv.className = "cc-val";
+        cv.textContent = r.v || "Missing";
+        cr.appendChild(ck);
+        cr.appendChild(cv);
+        channels.appendChild(cr);
+      });
+      box.appendChild(channels);
+
+      if (cmp.note) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "consistency-note";
+        noteEl.textContent = cmp.note;
+        box.appendChild(noteEl);
+      }
+      grid.appendChild(box);
+    });
   }
 
   /**
@@ -2023,6 +2282,22 @@ document.addEventListener("DOMContentLoaded", () => {
       badge.style.color = structured.has_structured_data ? "var(--success-text)" : "var(--warning-text)";
     }
 
+    const rtLdEl = document.getElementById("runtimeJsonLdSummary");
+    const rtLd = structured.runtime_json_ld || null;
+    const runtimeLdNames = new Set();
+    if (rtLdEl && rtLd && Number(rtLd.total_runtime_ld || 0) > 0) {
+      rtLdEl.classList.remove("hidden");
+      const dynCount = Number(rtLd.runtime_added_count || 0);
+      const staticCount = Number(rtLd.total_static_ld || 0);
+      (rtLd.runtime_added_blocks || []).forEach((b) => {
+        (b.names || []).forEach((n) => runtimeLdNames.add(String(n)));
+      });
+      rtLdEl.innerHTML = `<span><strong>JSON-LD Discovery:</strong> ${staticCount} static block(s) in initial HTML &bull; <strong>${dynCount} added at runtime via JavaScript</strong></span>` +
+        `<span class="${dynCount > 0 ? "badge-runtime-injected" : "badge-static-html"}">${dynCount > 0 ? "Dynamic Runtime Schemas" : "Static Schemas"}</span>`;
+    } else if (rtLdEl) {
+      rtLdEl.classList.add("hidden");
+    }
+
     // 1. Owner, Author & Organization Summary
     const ownerSection = document.getElementById("ownerOrgSection");
     const ownerGrid = document.getElementById("ownerOrgGrid");
@@ -2114,6 +2389,12 @@ document.addEventListener("DOMContentLoaded", () => {
           status.textContent = ent.is_valid ? "Valid" : "Needs Review";
 
           header.appendChild(typeName);
+          if ((ent.name && runtimeLdNames.has(String(ent.name))) || ent.added_at_runtime) {
+            const rtBadge = document.createElement("span");
+            rtBadge.className = "badge-runtime-injected";
+            rtBadge.textContent = "Added at Runtime";
+            header.appendChild(rtBadge);
+          }
           header.appendChild(status);
           card.appendChild(header);
 
@@ -2358,8 +2639,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const qState = getCurrentQuotaDisplay();
     if ((qState.remaining?.live ?? 1) <= 0) {
-      openPlanUpgradeModal();
-      CustomModal.alert("Live Preview Limit Reached", "You have used your allowed Live Previews for today or this month. Sign in with DPGNotes or upgrade your plan to continue.");
+      openQuotaExceededModal("live", qState);
       return;
     }
 
@@ -2378,7 +2658,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (btn) btn.disabled = true;
     if (statusBadge) statusBadge.textContent = "Capturing...";
     if (notice) {
-      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Starting backend Virtual Web Loader for 15 snapshots (5s per snapshot, 75s total)...</span>`;
+      notice.innerHTML = `<span class="dot-indicator amber"></span><span>Starting backend Virtual Browser for 15 snapshots (5s per snapshot, 75s total)...</span>`;
     }
 
     try {
@@ -2397,7 +2677,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
-        if (errBody.error_type === "QuotaExceeded") openPlanUpgradeModal();
+        if (errBody.error_type === "QuotaExceeded") {
+          if (errBody.quota) dpgQuotaState = errBody.quota;
+          updateQuotaAndAuthUI();
+          openQuotaExceededModal(errBody.quota_kind || "live", errBody.quota || null, errBody.error);
+        }
         throw new Error(errBody.error || `Preview request failed with status ${res.status}`);
       }
 
@@ -2427,8 +2711,9 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       const liveSessionId = startData.session_id;
+      const liveToken = startData.live_token || "";
 
-      // Mode 1: Serverless 5s step-by-step Virtual Web Loader streaming (strictly 15 x 5s = 75s)
+      // Mode 1: Serverless 5s step-by-step Chromium/Virtual streaming (strictly 15 x 5s = 75s)
       if (startData.status === "streaming_steps") {
         liveSnapshots = Array.isArray(startData.snapshots) ? [...startData.snapshots] : [];
         if (liveSnapshotScrubber) liveSnapshotScrubber.max = 14;
@@ -2436,7 +2721,7 @@ document.addEventListener("DOMContentLoaded", () => {
           refreshTimelineTicks();
           seekSnapshot(0);
           if (notice) {
-            notice.innerHTML = `<span class="dot-indicator amber"></span><span>Backend Virtual Web Loader: Snapshot 1 of 15 captured (5.0s / 75.0s)...</span>`;
+            notice.innerHTML = `<span class="dot-indicator amber"></span><span>Backend Virtual Browser: Snapshot 1 of 15 captured (5.0s / 75.0s)...</span>`;
           }
         }
 
@@ -2455,10 +2740,20 @@ document.addEventListener("DOMContentLoaded", () => {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 session_id: liveSessionId,
+                live_token: liveToken,
                 url: targetUrl,
                 step: stepToFetch
               })
             });
+            if (stepRes.status === 403) {
+              clearInterval(livePollTimer);
+              livePollTimer = null;
+              if (statusBadge) statusBadge.textContent = "Quota Reached";
+              if (btn) btn.disabled = false;
+              const qErr = await stepRes.json().catch(() => ({}));
+              openQuotaExceededModal("live", qErr.quota || null, qErr.error);
+              return;
+            }
             if (!stepRes.ok) return;
             const stepData = await stepRes.json();
             if (stepData.snapshot) {

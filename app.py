@@ -18,8 +18,13 @@ from services.dpgnotes_bridge import (
     DPGNOTES_API_BASE,
     DPGNOTES_WEB_BASE,
     PLAN_CATALOG,
+    _ist_keys,
     check_guest_quota,
+    decode_quota_cookie,
     proxy_dpgnotes_request,
+    sign_live_session_token,
+    sign_quota_cookie,
+    verify_live_session_token,
 )
 from services.environment_detector import EnvironmentDetector
 from services.form_bot_service import FormBotService
@@ -452,6 +457,7 @@ def create_app(config_class=None):
             quota_kind = "deep" if crawl_mode == "deep" else "quick"
             auth_header = request.headers.get("Authorization", "").strip()
             quota_info = None
+            guest_consumed = False
             if not app.config.get("TESTING", False) or data.get("enforce_quota"):
                 if auth_header.startswith("Bearer "):
                     q_status, q_body = proxy_dpgnotes_request(
@@ -464,19 +470,23 @@ def create_app(config_class=None):
                         return jsonify({
                             "error": q_body.get("error") or "Daily or monthly audit quota limit reached for your plan.",
                             "error_type": "QuotaExceeded",
+                            "quota_kind": quota_kind,
                             "quota": q_body.get("quota")
                         }), 403
                     quota_info = q_body.get("quota")
                 else:
                     visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True)
+                    cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
+                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True, cookie_state=cookie_state)
                     if not q_ok:
                         return jsonify({
                             "error": q_reason,
                             "error_type": "QuotaExceeded",
+                            "quota_kind": quota_kind,
                             "quota": q_snap
                         }), 403
                     quota_info = q_snap
+                    guest_consumed = True
 
             # Mark action_id as consumed so this action/token pair cannot be replayed
             if supplied_action_id and supplied_token_id:
@@ -489,21 +499,30 @@ def create_app(config_class=None):
             final_url = fetch_result["final_url"]
             static_html = fetch_result.get("html_content", "")
             html_content = static_html
+            worker_base_url = request.host_url.rstrip("/")
 
-            # 1b. Capture runtime-rendered DOM/metadata (Firestore, SPA hydration, dynamic schemas)
+            # 1b. Capture runtime-rendered DOM/metadata (Firestore, SPA hydration, runtime scripts & dynamic JSON-LD)
+            runtime_res = None
             if not app.config.get("TESTING", False):
-                runtime_res = RuntimeRenderer.render(final_url, static_html=static_html)
+                runtime_res = RuntimeRenderer.render(
+                    final_url,
+                    static_html=static_html,
+                    worker_base_url=worker_base_url,
+                )
                 if runtime_res.get("runtime_rendered") and runtime_res.get("rendered_html"):
                     html_content = runtime_res["rendered_html"]
                     fetch_result["html_content"] = html_content
                 fetch_result["static_html_content"] = static_html
                 fetch_result["runtime_info"] = {
                     "runtime_rendered": runtime_res.get("runtime_rendered", False),
+                    "capture_engine": runtime_res.get("capture_engine", "static_html"),
                     "static_title": runtime_res.get("static_title", ""),
                     "runtime_title": runtime_res.get("runtime_title", ""),
                     "title_changed_at_runtime": runtime_res.get("title_changed_at_runtime", False),
                     "description_changed_at_runtime": runtime_res.get("description_changed_at_runtime", False),
                     "schemas_added_at_runtime": runtime_res.get("schemas_added_at_runtime", 0),
+                    "runtime_scripts": runtime_res.get("runtime_scripts", {}),
+                    "runtime_json_ld": runtime_res.get("runtime_json_ld", {}),
                     "render_note": runtime_res.get("render_note", ""),
                 }
 
@@ -519,7 +538,12 @@ def create_app(config_class=None):
             # 4. Structured Data & JSON-LD Validation (Module 4)
             structured_engine = StructuredDataEngine(final_url, html_content)
             structured_report = structured_engine.analyze()
-            audit_result["structured_data"] = structured_report.to_dict()
+            sd_dict = structured_report.to_dict()
+            if runtime_res and runtime_res.get("runtime_json_ld"):
+                sd_dict["runtime_json_ld"] = runtime_res["runtime_json_ld"]
+            elif (audit_result.get("runtime_rendering") or {}).get("runtime_json_ld"):
+                sd_dict["runtime_json_ld"] = audit_result["runtime_rendering"]["runtime_json_ld"]
+            audit_result["structured_data"] = sd_dict
 
             # 5. Form Bot Discovery (Module 5 - Passive Mode A)
             form_bot = FormBotService(final_url, html_content, mode="Mode A")
@@ -583,7 +607,18 @@ def create_app(config_class=None):
                 audit_result["quota_status"] = quota_info
 
             logger.info(f"Audit completed successfully for {final_url} (Score: {unified_health.overall_score})")
-            return jsonify(audit_result), 200
+            resp = make_response(jsonify(audit_result), 200)
+            if guest_consumed and quota_info:
+                used = quota_info.get("used") or {}
+                d_key, m_key = _ist_keys()
+                signed_val = sign_quota_cookie({
+                    "guest": {
+                        "daily": {d_key: {"quick": used.get("quickToday", 0), "deep": used.get("deepToday", 0), "live": used.get("liveToday", 0)}},
+                        "monthly": {m_key: {"quick": used.get("quickMonth", 0), "deep": used.get("deepMonth", 0), "live": used.get("liveMonth", 0)}},
+                    }
+                })
+                resp.set_cookie("aiua_quota_v1", signed_val, max_age=35 * 86400, httponly=True, samesite="Lax")
+            return resp
 
         except URLValidationError as err:
             logger.warning(f"URL validation error: {err}")
@@ -615,12 +650,65 @@ def create_app(config_class=None):
         finally:
             pass
 
+    def _enforce_action_quota(quota_kind: str, req_data: dict):
+        """Returns (error_response_tuple_or_None, quota_info, guest_consumed)."""
+        auth_header = request.headers.get("Authorization", "").strip()
+        if app.config.get("TESTING", False) and not req_data.get("enforce_quota"):
+            return None, None, False
+        if auth_header.startswith("Bearer "):
+            q_status, q_body = proxy_dpgnotes_request(
+                "POST",
+                "/api/url-analyzer/quota/check-and-consume",
+                {"kind": quota_kind, "consume": True},
+                auth_header=auth_header,
+            )
+            if q_status >= 400 or not q_body.get("allowed"):
+                return (
+                    jsonify({
+                        "error": q_body.get("error") or "Daily or monthly quota limit reached for your active plan.",
+                        "error_type": "QuotaExceeded",
+                        "quota_kind": quota_kind,
+                        "quota": q_body.get("quota"),
+                    }),
+                    403,
+                ), None, False
+            return None, q_body.get("quota"), False
+
+        visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+        cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
+        q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True, cookie_state=cookie_state)
+        if not q_ok:
+            return (
+                jsonify({
+                    "error": q_reason,
+                    "error_type": "QuotaExceeded",
+                    "quota_kind": quota_kind,
+                    "quota": q_snap,
+                }),
+                403,
+            ), None, False
+        return None, q_snap, True
+
+    def _respond_with_quota_cookie(body: dict, guest_consumed: bool, quota_info: dict | None):
+        resp = make_response(jsonify(body), 200)
+        if guest_consumed and quota_info:
+            used = quota_info.get("used") or {}
+            d_key, m_key = _ist_keys()
+            signed_val = sign_quota_cookie({
+                "guest": {
+                    "daily": {d_key: {"quick": used.get("quickToday", 0), "deep": used.get("deepToday", 0), "live": used.get("liveToday", 0)}},
+                    "monthly": {m_key: {"quick": used.get("quickMonth", 0), "deep": used.get("deepMonth", 0), "live": used.get("liveMonth", 0)}},
+                }
+            })
+            resp.set_cookie("aiua_quota_v1", signed_val, max_age=35 * 86400, httponly=True, samesite="Lax")
+        return resp
+
     @app.route("/api/live-audit/snapshots", methods=["POST"])
     @limiter.limit("10 per minute")
     def live_snapshots():
         """
-        Live Page Load Preview: 15 snapshots captured at 4-second intervals
-        with backend virtual viewport screenshots.
+        Live Page Load Preview: 15 snapshots captured at 5-second intervals (75s total)
+        with real backend headless Chromium or Virtual Web Loader fallback.
         """
         try:
             data = request.get_json(silent=True) or {}
@@ -630,42 +718,18 @@ def create_app(config_class=None):
 
             validated_url = validate_url(target_url)
 
-            # Live Preview Quota Enforcement (Guest: 5/mo & max 1/day; DPGNotes Plan: daily cap)
-            auth_header = request.headers.get("Authorization", "").strip()
-            quota_info = None
-            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
-                if auth_header.startswith("Bearer "):
-                    q_status, q_body = proxy_dpgnotes_request(
-                        "POST",
-                        "/api/url-analyzer/quota/check-and-consume",
-                        {"kind": "live", "consume": True},
-                        auth_header=auth_header,
-                    )
-                    if q_status >= 400 or not q_body.get("allowed"):
-                        return jsonify({
-                            "error": q_body.get("error") or "Live Preview quota reached.",
-                            "error_type": "QuotaExceeded",
-                            "quota": q_body.get("quota")
-                        }), 403
-                    quota_info = q_body.get("quota")
-                else:
-                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, "live", consume=True)
-                    if not q_ok:
-                        return jsonify({
-                            "error": q_reason,
-                            "error_type": "QuotaExceeded",
-                            "quota": q_snap
-                        }), 403
-                    quota_info = q_snap
+            err_resp, quota_info, guest_consumed = _enforce_action_quota("live", data)
+            if err_resp is not None:
+                return err_resp
 
+            worker_base_url = request.host_url.rstrip("/")
             initial_html = (data.get("rendered_html") or "").strip()
             if not initial_html:
                 try:
                     fetch_res = url_fetcher.fetch(validated_url)
                     initial_html = fetch_res.get("html_content", "")
                     if not app.config.get("TESTING", False):
-                        rt_res = RuntimeRenderer.render(validated_url, static_html=initial_html)
+                        rt_res = RuntimeRenderer.render(validated_url, static_html=initial_html, worker_base_url=worker_base_url)
                         if rt_res.get("runtime_rendered") and rt_res.get("rendered_html"):
                             initial_html = rt_res["rendered_html"]
                 except Exception as e:
@@ -680,7 +744,7 @@ def create_app(config_class=None):
             if quota_info:
                 session_result["quota_status"] = quota_info
 
-            return jsonify(session_result), 200
+            return _respond_with_quota_cookie(session_result, guest_consumed, quota_info)
 
         except URLValidationError as err:
             return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
@@ -693,7 +757,7 @@ def create_app(config_class=None):
     @app.route("/api/live-audit/start", methods=["POST"])
     @limiter.limit("10 per minute")
     def start_live_audit():
-        """Starts a progressive 15-snapshot virtual browser session for real-time screenshot streaming."""
+        """Starts a progressive 15-snapshot virtual browser session for real-time Base64 screenshot streaming."""
         try:
             data = request.get_json(silent=True) or {}
             target_url = data.get("url", "").strip()
@@ -702,53 +766,31 @@ def create_app(config_class=None):
 
             validated_url = validate_url(target_url)
 
-            # Live Preview Quota Enforcement
-            auth_header = request.headers.get("Authorization", "").strip()
-            quota_info = None
-            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
-                if auth_header.startswith("Bearer "):
-                    q_status, q_body = proxy_dpgnotes_request(
-                        "POST",
-                        "/api/url-analyzer/quota/check-and-consume",
-                        {"kind": "live", "consume": True},
-                        auth_header=auth_header,
-                    )
-                    if q_status >= 400 or not q_body.get("allowed"):
-                        return jsonify({
-                            "error": q_body.get("error") or "Live Preview quota reached.",
-                            "error_type": "QuotaExceeded",
-                            "quota": q_body.get("quota")
-                        }), 403
-                    quota_info = q_body.get("quota")
-                else:
-                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, "live", consume=True)
-                    if not q_ok:
-                        return jsonify({
-                            "error": q_reason,
-                            "error_type": "QuotaExceeded",
-                            "quota": q_snap
-                        }), 403
-                    quota_info = q_snap
+            err_resp, quota_info, guest_consumed = _enforce_action_quota("live", data)
+            if err_resp is not None:
+                return err_resp
 
+            worker_base_url = request.host_url.rstrip("/")
             initial_html = (data.get("rendered_html") or "").strip()
-            if not initial_html:
+            if not initial_html and not app.config.get("TESTING", False):
                 try:
                     fetch_res = url_fetcher.fetch(validated_url)
                     initial_html = fetch_res.get("html_content", "")
-                    if not app.config.get("TESTING", False):
-                        rt_res = RuntimeRenderer.render(validated_url, static_html=initial_html)
-                        if rt_res.get("runtime_rendered") and rt_res.get("rendered_html"):
-                            initial_html = rt_res["rendered_html"]
                 except Exception as e:
                     logger.warning(f"Initial fetch notice for progressive preview: {e}")
 
             stream_steps = bool(data.get("stream_steps", False))
             engine = LiveSnapshotEngine(observation_seconds=75, interval_seconds=5.0)
-            session_info = engine.start_progressive_session(validated_url, initial_html=initial_html, stream_steps=stream_steps)
+            session_info = engine.start_progressive_session(
+                validated_url,
+                initial_html=initial_html,
+                stream_steps=stream_steps,
+                worker_base_url=worker_base_url,
+            )
+            session_info["live_token"] = sign_live_session_token(session_info["session_id"], validated_url)
             if quota_info:
                 session_info["quota_status"] = quota_info
-            return jsonify(session_info), 200
+            return _respond_with_quota_cookie(session_info, guest_consumed, quota_info)
 
         except URLValidationError as err:
             return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
@@ -761,10 +803,11 @@ def create_app(config_class=None):
     @app.route("/api/live-audit/step", methods=["POST"])
     @limiter.limit("45 per minute")
     def step_live_audit():
-        """Renders a single Virtual Web Loader snapshot (1..15) every 5 seconds for 75s streaming."""
+        """Renders a single virtual browser Base64 snapshot (1..15) every 5 seconds for 75s streaming."""
         try:
             data = request.get_json(silent=True) or {}
             session_id = str(data.get("session_id") or "").strip()
+            live_token = str(data.get("live_token") or "").strip()
             target_url = str(data.get("url") or "").strip()
             step = int(data.get("step") or 1)
             rendered_html = (data.get("rendered_html") or "").strip()
@@ -772,18 +815,33 @@ def create_app(config_class=None):
                 return jsonify({"error": "Missing URL parameter", "error_type": "MissingURL"}), 400
             validated_url = validate_url(target_url)
 
+            sess = LiveSnapshotEngine.get_progressive_session(session_id) if session_id else None
+            if not app.config.get("TESTING", False):
+                token_valid = verify_live_session_token(live_token, session_id, validated_url)
+                if not token_valid and not sess:
+                    return jsonify({
+                        "error": "A valid live preview session started with quota verification is required.",
+                        "error_type": "QuotaExceeded",
+                        "quota_kind": "live",
+                    }), 403
+
+            worker_base_url = request.host_url.rstrip("/")
             initial_html = rendered_html
-            if not initial_html:
-                sess = LiveSnapshotEngine.get_progressive_session(session_id) if session_id else None
-                if not sess or not sess.get("has_ctx"):
-                    try:
-                        fetch_res = url_fetcher.fetch(validated_url)
-                        initial_html = fetch_res.get("html_content", "")
-                    except Exception:
-                        initial_html = ""
+            if not initial_html and (not sess or not sess.get("has_ctx")):
+                try:
+                    fetch_res = url_fetcher.fetch(validated_url)
+                    initial_html = fetch_res.get("html_content", "")
+                except Exception:
+                    initial_html = ""
 
             engine = LiveSnapshotEngine(observation_seconds=75, interval_seconds=5.0)
-            step_res = engine.step_progressive_session(session_id, step=step, url=validated_url, initial_html=initial_html)
+            step_res = engine.step_progressive_session(
+                session_id,
+                step=step,
+                url=validated_url,
+                initial_html=initial_html,
+                worker_base_url=worker_base_url,
+            )
             return jsonify(step_res), 200
         except URLValidationError as err:
             return jsonify({"error": str(err), "error_type": "URLValidationError"}), 400
@@ -902,7 +960,8 @@ def create_app(config_class=None):
     def dpgnotes_config():
         """Returns plan catalog, DPGNotes integration URLs, and current guest quota snapshot."""
         visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-        _, _, guest_quota = check_guest_quota(visitor_key, "peek_none", consume=False)
+        cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
+        _, _, guest_quota = check_guest_quota(visitor_key, "peek_none", consume=False, cookie_state=cookie_state)
         return jsonify({
             "dpgnotes_api_base": DPGNOTES_API_BASE,
             "dpgnotes_web_base": DPGNOTES_WEB_BASE,
