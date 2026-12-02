@@ -735,4 +735,127 @@ def test_quota_exceeded_modal_and_consistency_markup(client):
         assert marker in html
 
 
+def test_modal_stacking_responsive_css_and_multiuser_isolation(client):
+    """Verify Sign Out/confirm system modal sits above Account modal, Plans modal CSS is responsive, and history is owner_uid scoped."""
+    res = client.get("/")
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+
+    pos_auth = html.find('id="dpgAuthModal"')
+    pos_plan = html.find('id="planUpgradeModal"')
+    pos_qe = html.find('id="quotaExceededModal"')
+    pos_sys = html.find('id="appSystemModal"')
+    assert pos_auth > 0 and pos_plan > 0 and pos_qe > 0 and pos_sys > 0
+    assert pos_sys > pos_auth and pos_sys > pos_plan and pos_sys > pos_qe
+    assert "system-modal-backdrop" in html
+
+    css_res = client.get("/static/css/style.css")
+    assert css_res.status_code == 200
+    css_txt = css_res.get_data(as_text=True)
+    assert "z-index: 3000 !important" in css_txt
+    assert "@media (max-width: 860px)" in css_txt
+    assert "@media (max-width: 600px)" in css_txt
+    assert ".plan-modal-dialog" in css_txt
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    js_txt = js_res.get_data(as_text=True)
+    for js_marker in [
+        "getScopedAudits",
+        "getAuditForOwner",
+        "deleteAuditsByOwner",
+        "owner_uid",
+        "liveStreamRunId",
+        "prev_screenshot_b64",
+    ]:
+        assert js_marker in js_txt
+
+
+@patch("services.dpgnotes_bridge.requests.request")
+def test_authenticated_cookie_quota_survives_memory_clear(mock_req, client):
+    """Verify authenticated user quota is tracked in HMAC cookie aiua_quota_v1 across serverless restarts."""
+    from services.dpgnotes_bridge import (
+        _AUTH_USAGE_FALLBACK,
+        _ist_keys,
+        decode_quota_cookie,
+        issue_bridge_session_token,
+        sign_quota_cookie,
+    )
+
+    mock_render_404 = type("Resp", (), {"status_code": 404, "json": lambda self: {"error": "Endpoint not found"}, "text": "404"})()
+    mock_req.return_value = mock_render_404
+
+    uid = "uid_quota_isolation_test"
+    token = issue_bridge_session_token({"uid": uid, "email": "tester@dpgnotes.web.app", "name": "Tester"})
+    day_k, mon_k = _ist_keys()
+
+    _AUTH_USAGE_FALLBACK.clear()
+    cookie_val = sign_quota_cookie({
+        "guest": {"daily": {}, "monthly": {}},
+        "auth": {
+            uid: {
+                "daily": {day_k: {"quick": 1, "deep": 0, "live": 1}},
+                "monthly": {mon_k: {"quick": 2, "deep": 1, "live": 1}},
+            }
+        },
+    })
+    client.set_cookie("aiua_quota_v1", cookie_val, domain="localhost")
+
+    with patch("services.dpgnotes_bridge._fs_get_doc", return_value=(200, {"name": "Tester", "email": "tester@dpgnotes.web.app", "dpgCoins": 500})):
+        acc = client.get("/api/dpgnotes/proxy/api/url-analyzer/account", headers={"Authorization": f"Bearer {token}"})
+        assert acc.status_code == 200
+        body = acc.get_json()
+        assert body["quota"]["used"]["quickMonth"] == 2
+        assert body["quota"]["remaining"]["quick"] == 1
+        assert body["quota"]["remaining"]["deep"] == 0
+        assert body["quota"]["remaining"]["liveToday"] == 0
+
+        chk = client.post(
+            "/api/dpgnotes/proxy/api/url-analyzer/quota/check-and-consume",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"kind": "deep"},
+        )
+        assert chk.status_code == 403
+        chk_body = chk.get_json()
+        assert chk_body["allowed"] is False
+        assert "Full Site Review" in chk_body["error"]
+
+        res_an = client.post(
+            "/analyze",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"url": "https://example.com", "crawl_mode": "deep", "enforce_quota": True},
+        )
+        assert res_an.status_code == 403
+        an_body = res_an.get_json()
+        assert an_body["error_type"] == "QuotaExceeded"
+        assert an_body["quota_kind"] == "deep"
+
+        decoded = decode_quota_cookie(cookie_val)
+        assert decoded["auth"][uid]["monthly"][mon_k]["deep"] == 1
+
+
+def test_live_step_preserves_prev_screenshot_continuity(client):
+    """Verify /api/live-audit/step forwards prev_screenshot_b64 and keeps Snapshot 5 visual continuity without wireframe jump."""
+    from services.dpgnotes_bridge import sign_live_session_token
+
+    tok = sign_live_session_token("sess_cont_1", "https://example.com")
+    fake_prev_b64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    with patch("services.runtime_renderer.call_serverless_browser_worker", return_value=None):
+        res = client.post(
+            "/api/live-audit/step",
+            json={
+                "session_id": "sess_cont_1",
+                "live_token": tok,
+                "url": "https://example.com",
+                "step": 5,
+                "prev_screenshot_b64": fake_prev_b64,
+            },
+        )
+        assert res.status_code == 200
+        body = res.get_json()
+        assert body["step"] == 5
+        assert body["snapshot"]["snapshot_number"] == 5
+        assert body["snapshot"]["elapsed_seconds"] == 25.0
+        assert body["snapshot"]["screenshot_b64"] == fake_prev_b64
+        assert body["snapshot"]["capture_engine"] == "virtual_browser"
 

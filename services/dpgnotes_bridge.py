@@ -137,7 +137,11 @@ def _ist_keys() -> Tuple[str, str]:
     return ist_now.strftime("%Y-%m-%d"), ist_now.strftime("%Y-%m")
 
 
-def _compute_quota_dict(uid: str, ua_doc: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _compute_quota_dict(
+    uid: str,
+    ua_doc: Optional[Dict[str, Any]] = None,
+    cookie_state: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     day_key, month_key = _ist_keys()
     ua_doc = ua_doc or _AUTH_USAGE_FALLBACK.get(uid, {})
     ap = ua_doc.get("activePlan") if isinstance(ua_doc.get("activePlan"), dict) else {}
@@ -149,13 +153,16 @@ def _compute_quota_dict(uid: str, ua_doc: Optional[Dict[str, Any]] = None) -> Di
     usage_monthly = (ua_doc.get("usageMonthly") or {}).get(month_key, {})
     fallback_d = ((_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageDaily") or {}).get(day_key, {}))
     fallback_m = ((_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageMonthly") or {}).get(month_key, {}))
+    c_auth = ((cookie_state or {}).get("auth") or {}).get(uid, {}) if isinstance(cookie_state, dict) else {}
+    cookie_d = (c_auth.get("daily") or {}).get(day_key, {}) if isinstance(c_auth, dict) else {}
+    cookie_m = (c_auth.get("monthly") or {}).get(month_key, {}) if isinstance(c_auth, dict) else {}
 
-    q_day = max(int(usage_daily.get("quick", 0)), int(fallback_d.get("quick", 0)))
-    d_day = max(int(usage_daily.get("deep", 0)), int(fallback_d.get("deep", 0)))
-    l_day = max(int(usage_daily.get("live", 0)), int(fallback_d.get("live", 0)))
-    q_mo = max(int(usage_monthly.get("quick", 0)), int(fallback_m.get("quick", 0)))
-    d_mo = max(int(usage_monthly.get("deep", 0)), int(fallback_m.get("deep", 0)))
-    l_mo = max(int(usage_monthly.get("live", 0)), int(fallback_m.get("live", 0)))
+    q_day = max(int(usage_daily.get("quick", 0)), int(fallback_d.get("quick", 0)), int(cookie_d.get("quick", 0)))
+    d_day = max(int(usage_daily.get("deep", 0)), int(fallback_d.get("deep", 0)), int(cookie_d.get("deep", 0)))
+    l_day = max(int(usage_daily.get("live", 0)), int(fallback_d.get("live", 0)), int(cookie_d.get("live", 0)))
+    q_mo = max(int(usage_monthly.get("quick", 0)), int(fallback_m.get("quick", 0)), int(cookie_m.get("quick", 0)))
+    d_mo = max(int(usage_monthly.get("deep", 0)), int(fallback_m.get("deep", 0)), int(cookie_m.get("deep", 0)))
+    l_mo = max(int(usage_monthly.get("live", 0)), int(fallback_m.get("live", 0)), int(cookie_m.get("live", 0)))
 
     if plan_id != "free" and plan_id in PLAN_CATALOG and expires_at > now_ms:
         pdef = dict(PLAN_CATALOG[plan_id])
@@ -168,6 +175,7 @@ def _compute_quota_dict(uid: str, ua_doc: Optional[Dict[str, Any]] = None) -> Di
         })
         return {
             "plan": pdef,
+            "uid": uid,
             "dayKey": day_key,
             "monthKey": month_key,
             "used": {"quickToday": q_day, "deepToday": d_day, "liveToday": l_day, "quickMonth": q_mo, "deepMonth": d_mo, "liveMonth": l_mo},
@@ -187,6 +195,7 @@ def _compute_quota_dict(uid: str, ua_doc: Optional[Dict[str, Any]] = None) -> Di
     l_rem_mo = max(0, 5 - l_mo)
     return {
         "plan": free_plan,
+        "uid": uid,
         "dayKey": day_key,
         "monthKey": month_key,
         "used": {"quickToday": q_day, "deepToday": d_day, "liveToday": l_day, "quickMonth": q_mo, "deepMonth": d_mo, "liveMonth": l_mo},
@@ -402,6 +411,7 @@ def _build_profile_from_auth_and_fs(
     fb_id_token: str,
     fb_refresh_token: str = "",
     hint: Optional[Dict[str, Any]] = None,
+    cookie_state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any], List[Dict[str, Any]], str]:
     hint = hint or {}
     u_status, u_doc = _fs_get_doc(f"users/{uid}", fb_id_token)
@@ -427,7 +437,7 @@ def _build_profile_from_auth_and_fs(
         "coinsKnown": bool(u_doc is not None or hint.get("dpgCoins") is not None),
         "firestoreStatus": u_status,
     }
-    quota_obj = _compute_quota_dict(uid, ua_doc)
+    quota_obj = _compute_quota_dict(uid, ua_doc, cookie_state=cookie_state)
     token = issue_bridge_session_token({
         "uid": uid,
         "email": user_obj["email"],
@@ -570,6 +580,7 @@ def _handle_local_fallback(
     payload: Optional[Dict[str, Any]],
     auth_header: Optional[str],
     query_params: Optional[Dict[str, str]],
+    cookie_state: Optional[Dict[str, Any]] = None,
 ) -> Optional[Tuple[int, Dict[str, Any]]]:
     payload = payload or {}
     key = _dpg_firebase_web_key()
@@ -609,6 +620,7 @@ def _handle_local_fallback(
             fb_id_token=fb_data.get("idToken", ""),
             fb_refresh_token=fb_data.get("refreshToken", ""),
             hint={"name": fb_data.get("displayName", "")},
+            cookie_state=cookie_state,
         )
         return 200, {
             "success": True,
@@ -646,6 +658,7 @@ def _handle_local_fallback(
             email=email,
             fb_id_token=id_token,
             hint=sso_hint,
+            cookie_state=cookie_state,
         )
         return 200, {
             "success": True,
@@ -676,6 +689,7 @@ def _handle_local_fallback(
             fb_id_token=fb_tok,
             fb_refresh_token=session.get("fb_refresh_token", ""),
             hint={"name": session.get("name", ""), "studentId": session.get("studentId", ""), "dpgCoins": session.get("dpgCoins", 0)},
+            cookie_state=cookie_state,
         )
         return 200, {
             "success": True,
@@ -800,14 +814,14 @@ def _handle_local_fallback(
                     pass
         return 200, {"success": True, "deletedCount": len(audits)}
 
-    # E. Quota Check & Consume (Strictly persisted to Firestore url_analyzer_users/{uid})
+    # E. Quota Check & Consume (Strictly persisted to Firestore url_analyzer_users/{uid} + HMAC cookie)
     if clean_path == "api/url-analyzer/quota/check-and-consume" and method == "POST":
         kind = str(payload.get("kind") or "quick").lower()
         consume = payload.get("consume") is not False
         if kind not in ("quick", "deep", "live"):
             return 400, {"success": False, "error": "Invalid quota kind."}
         _, ua_doc = _fs_get_doc(f"url_analyzer_users/{uid}", fb_tok)
-        snap = _compute_quota_dict(uid, ua_doc)
+        snap = _compute_quota_dict(uid, ua_doc, cookie_state=cookie_state)
         if snap["remaining"].get(kind, 0) <= 0:
             p_name = snap["plan"]["name"]
             if snap["plan"].get("id") == "free":
@@ -833,18 +847,22 @@ def _handle_local_fallback(
             cur_d = dict(u_daily.get(day_key) or {})
             cur_m = dict(u_monthly.get(month_key) or {})
 
-            # Also reconcile with in-memory fallback counts so concurrent calls never undercount
+            # Reconcile Firestore, in-memory fallback, AND HMAC-signed cookie counts so multi-lambda never undercounts
             fb_d = (_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageDaily") or {}).get(day_key, {})
             fb_m = (_AUTH_USAGE_FALLBACK.get(uid, {}).get("usageMonthly") or {}).get(month_key, {})
+            c_auth = ((cookie_state or {}).get("auth") or {}).get(uid, {}) if isinstance(cookie_state, dict) else {}
+            cd = (c_auth.get("daily") or {}).get(day_key, {}) if isinstance(c_auth, dict) else {}
+            cm = (c_auth.get("monthly") or {}).get(month_key, {}) if isinstance(c_auth, dict) else {}
+
             next_d = {
-                "quick": max(int(cur_d.get("quick", 0)), int(fb_d.get("quick", 0))) + (1 if kind == "quick" else 0),
-                "deep": max(int(cur_d.get("deep", 0)), int(fb_d.get("deep", 0))) + (1 if kind == "deep" else 0),
-                "live": max(int(cur_d.get("live", 0)), int(fb_d.get("live", 0))) + (1 if kind == "live" else 0),
+                "quick": max(int(cur_d.get("quick", 0)), int(fb_d.get("quick", 0)), int(cd.get("quick", 0))) + (1 if kind == "quick" else 0),
+                "deep": max(int(cur_d.get("deep", 0)), int(fb_d.get("deep", 0)), int(cd.get("deep", 0))) + (1 if kind == "deep" else 0),
+                "live": max(int(cur_d.get("live", 0)), int(fb_d.get("live", 0)), int(cd.get("live", 0))) + (1 if kind == "live" else 0),
             }
             next_m = {
-                "quick": max(int(cur_m.get("quick", 0)), int(fb_m.get("quick", 0))) + (1 if kind == "quick" else 0),
-                "deep": max(int(cur_m.get("deep", 0)), int(fb_m.get("deep", 0))) + (1 if kind == "deep" else 0),
-                "live": max(int(cur_m.get("live", 0)), int(fb_m.get("live", 0))) + (1 if kind == "live" else 0),
+                "quick": max(int(cur_m.get("quick", 0)), int(fb_m.get("quick", 0)), int(cm.get("quick", 0))) + (1 if kind == "quick" else 0),
+                "deep": max(int(cur_m.get("deep", 0)), int(fb_m.get("deep", 0)), int(cm.get("deep", 0))) + (1 if kind == "deep" else 0),
+                "live": max(int(cur_m.get("live", 0)), int(fb_m.get("live", 0)), int(cm.get("live", 0))) + (1 if kind == "live" else 0),
             }
             u_daily[day_key] = next_d
             u_monthly[month_key] = next_m
@@ -886,7 +904,7 @@ def _handle_local_fallback(
                 except Exception:
                     pass
 
-            snap = _compute_quota_dict(uid, ua_base)
+            snap = _compute_quota_dict(uid, ua_base, cookie_state=None)
         return 200, {"success": True, "allowed": True, "quota": snap}
 
     # F. Manual Payment Request directly to Firestore url_analyzer_plan_requests
@@ -947,6 +965,7 @@ def proxy_dpgnotes_request(
     auth_header: Optional[str] = None,
     query_params: Optional[Dict[str, str]] = None,
     timeout: int = 16,
+    cookie_state: Optional[Dict[str, Any]] = None,
 ) -> Tuple[int, Dict[str, Any]]:
     """
     Forwards requests to DPGNotes Backend API and falls back seamlessly to
@@ -971,7 +990,7 @@ def proxy_dpgnotes_request(
                 fb_tok = _refresh_fb_id_token(sess)
                 headers["Authorization"] = f"Bearer {fb_tok}"
         else:
-            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params)
+            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params, cookie_state=cookie_state)
             if fallback is not None:
                 return fallback
 
@@ -991,14 +1010,14 @@ def proxy_dpgnotes_request(
 
         # Fallback cleanly if Render has not yet deployed the route (404) or hits 5xx
         if (resp.status_code == 404 or resp.status_code >= 500) and clean_path.startswith("api/url-analyzer/"):
-            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params)
+            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params, cookie_state=cookie_state)
             if fallback is not None:
                 return fallback
 
         return resp.status_code, body
     except requests.RequestException as exc:
         if clean_path.startswith("api/url-analyzer/"):
-            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params)
+            fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params, cookie_state=cookie_state)
             if fallback is not None:
                 return fallback
         return 502, {"success": False, "error": f"Could not reach DPGNotes server right now: {exc}"}

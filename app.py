@@ -455,38 +455,9 @@ def create_app(config_class=None):
 
             # Quota Enforcement (Authenticated DPGNotes Plan OR Guest Freemium Limits)
             quota_kind = "deep" if crawl_mode == "deep" else "quick"
-            auth_header = request.headers.get("Authorization", "").strip()
-            quota_info = None
-            guest_consumed = False
-            if not app.config.get("TESTING", False) or data.get("enforce_quota"):
-                if auth_header.startswith("Bearer "):
-                    q_status, q_body = proxy_dpgnotes_request(
-                        "POST",
-                        "/api/url-analyzer/quota/check-and-consume",
-                        {"kind": quota_kind, "consume": True},
-                        auth_header=auth_header,
-                    )
-                    if q_status >= 400 or not q_body.get("allowed"):
-                        return jsonify({
-                            "error": q_body.get("error") or "Daily or monthly audit quota limit reached for your plan.",
-                            "error_type": "QuotaExceeded",
-                            "quota_kind": quota_kind,
-                            "quota": q_body.get("quota")
-                        }), 403
-                    quota_info = q_body.get("quota")
-                else:
-                    visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-                    cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
-                    q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True, cookie_state=cookie_state)
-                    if not q_ok:
-                        return jsonify({
-                            "error": q_reason,
-                            "error_type": "QuotaExceeded",
-                            "quota_kind": quota_kind,
-                            "quota": q_snap
-                        }), 403
-                    quota_info = q_snap
-                    guest_consumed = True
+            err_resp, quota_info, guest_consumed = _enforce_action_quota(quota_kind, data)
+            if err_resp is not None:
+                return err_resp
 
             # Mark action_id as consumed so this action/token pair cannot be replayed
             if supplied_action_id and supplied_token_id:
@@ -607,18 +578,7 @@ def create_app(config_class=None):
                 audit_result["quota_status"] = quota_info
 
             logger.info(f"Audit completed successfully for {final_url} (Score: {unified_health.overall_score})")
-            resp = make_response(jsonify(audit_result), 200)
-            if guest_consumed and quota_info:
-                used = quota_info.get("used") or {}
-                d_key, m_key = _ist_keys()
-                signed_val = sign_quota_cookie({
-                    "guest": {
-                        "daily": {d_key: {"quick": used.get("quickToday", 0), "deep": used.get("deepToday", 0), "live": used.get("liveToday", 0)}},
-                        "monthly": {m_key: {"quick": used.get("quickMonth", 0), "deep": used.get("deepMonth", 0), "live": used.get("liveMonth", 0)}},
-                    }
-                })
-                resp.set_cookie("aiua_quota_v1", signed_val, max_age=35 * 86400, httponly=True, samesite="Lax")
-            return resp
+            return _respond_with_quota_cookie(audit_result, guest_consumed, quota_info)
 
         except URLValidationError as err:
             logger.warning(f"URL validation error: {err}")
@@ -655,12 +615,14 @@ def create_app(config_class=None):
         auth_header = request.headers.get("Authorization", "").strip()
         if app.config.get("TESTING", False) and not req_data.get("enforce_quota"):
             return None, None, False
+        cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
         if auth_header.startswith("Bearer "):
             q_status, q_body = proxy_dpgnotes_request(
                 "POST",
                 "/api/url-analyzer/quota/check-and-consume",
                 {"kind": quota_kind, "consume": True},
                 auth_header=auth_header,
+                cookie_state=cookie_state,
             )
             if q_status >= 400 or not q_body.get("allowed"):
                 return (
@@ -675,7 +637,6 @@ def create_app(config_class=None):
             return None, q_body.get("quota"), False
 
         visitor_key = f"ip:{request.remote_addr or 'unknown'}"
-        cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
         q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True, cookie_state=cookie_state)
         if not q_ok:
             return (
@@ -689,18 +650,37 @@ def create_app(config_class=None):
             ), None, False
         return None, q_snap, True
 
-    def _respond_with_quota_cookie(body: dict, guest_consumed: bool, quota_info: dict | None):
-        resp = make_response(jsonify(body), 200)
-        if guest_consumed and quota_info:
-            used = quota_info.get("used") or {}
-            d_key, m_key = _ist_keys()
-            signed_val = sign_quota_cookie({
-                "guest": {
-                    "daily": {d_key: {"quick": used.get("quickToday", 0), "deep": used.get("deepToday", 0), "live": used.get("liveToday", 0)}},
-                    "monthly": {m_key: {"quick": used.get("quickMonth", 0), "deep": used.get("deepMonth", 0), "live": used.get("liveMonth", 0)}},
-                }
-            })
-            resp.set_cookie("aiua_quota_v1", signed_val, max_age=35 * 86400, httponly=True, samesite="Lax")
+    def _merge_quota_cookie_state(quota_info: dict, is_guest: bool) -> dict:
+        existing = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
+        if not isinstance(existing, dict):
+            existing = {}
+        used = quota_info.get("used") or {}
+        d_key, m_key = _ist_keys()
+        if is_guest:
+            g = dict(existing.get("guest") or {})
+            g["daily"] = {d_key: {"quick": int(used.get("quickToday", 0)), "deep": int(used.get("deepToday", 0)), "live": int(used.get("liveToday", 0))}}
+            g["monthly"] = {m_key: {"quick": int(used.get("quickMonth", 0)), "deep": int(used.get("deepMonth", 0)), "live": int(used.get("liveMonth", 0))}}
+            existing["guest"] = g
+        elif quota_info.get("uid"):
+            uid = str(quota_info["uid"])
+            auth_map = dict(existing.get("auth") or {})
+            u_rec = dict(auth_map.get(uid) or {})
+            u_rec["daily"] = {d_key: {"quick": int(used.get("quickToday", 0)), "deep": int(used.get("deepToday", 0)), "live": int(used.get("liveToday", 0))}}
+            u_rec["monthly"] = {m_key: {"quick": int(used.get("quickMonth", 0)), "deep": int(used.get("deepMonth", 0)), "live": int(used.get("liveMonth", 0))}}
+            auth_map[uid] = u_rec
+            # Keep cookie compact (max 5 recent accounts)
+            if len(auth_map) > 5:
+                oldest_u = next(iter(auth_map))
+                if oldest_u != uid:
+                    auth_map.pop(oldest_u, None)
+            existing["auth"] = auth_map
+        return existing
+
+    def _respond_with_quota_cookie(body: dict, guest_consumed: bool, quota_info: dict | None, status_code: int = 200):
+        resp = make_response(jsonify(body), status_code)
+        if quota_info:
+            merged = _merge_quota_cookie_state(quota_info, is_guest=guest_consumed)
+            resp.set_cookie("aiua_quota_v1", sign_quota_cookie(merged), max_age=35 * 86400, httponly=True, samesite="Lax")
         return resp
 
     @app.route("/api/live-audit/snapshots", methods=["POST"])
@@ -841,6 +821,7 @@ def create_app(config_class=None):
                 url=validated_url,
                 initial_html=initial_html,
                 worker_base_url=worker_base_url,
+                prev_shot_b64=str(data.get("prev_screenshot_b64") or ""),
             )
             return jsonify(step_res), 200
         except URLValidationError as err:
@@ -985,13 +966,18 @@ def create_app(config_class=None):
         payload = request.get_json(silent=True) if request.method in ("POST", "PUT", "PATCH") else None
         auth_header = request.headers.get("Authorization")
         query_params = request.args.to_dict() if request.args else None
+        cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
         status_code, body = proxy_dpgnotes_request(
             request.method,
             clean_path,
             payload=payload,
             auth_header=auth_header,
             query_params=query_params,
+            cookie_state=cookie_state,
         )
+        quota_obj = body.get("quota") if isinstance(body, dict) else None
+        if isinstance(quota_obj, dict) and quota_obj.get("uid"):
+            return _respond_with_quota_cookie(body, False, quota_obj, status_code=status_code)
         return jsonify(body), status_code
 
     return app

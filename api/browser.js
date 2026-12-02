@@ -207,6 +207,91 @@ const OBSERVER_INIT_SCRIPT = `(() => {
   window.__aiuaRuntimeObserver = obsState;
 })();`;
 
+async function waitForPageHydration(page, maxWaitMs = 5500, requireSettled = true) {
+  const deadline = Date.now() + maxWaitMs;
+  let lastSig = "";
+  let stableTicks = 0;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 400));
+    let state;
+    try {
+      state = await page.evaluate(() => {
+        const bodyTxt = (document.body?.innerText || "").trim();
+        const lowerTxt = bodyTxt.toLowerCase();
+        const t = document.title || "";
+        const d = document.querySelector('meta[name="description"]')?.getAttribute("content") || "";
+        const ld = document.querySelectorAll('script[type*="ld+json"]').length;
+        const stillLoadingText =
+          lowerTxt.includes("loading secure document") ||
+          lowerTxt.includes("loading relevant resources") ||
+          t.toLowerCase().includes("loading");
+        return {
+          t,
+          d,
+          ld,
+          len: bodyTxt.length,
+          rs: document.readyState,
+          stillLoading: stillLoadingText
+        };
+      });
+    } catch (_) {
+      continue;
+    }
+
+    if (!requireSettled && state.len > 60 && !state.stillLoading) {
+      break;
+    }
+
+    const curSig = `${state.t}|${state.d}|${state.ld}|${Math.floor(state.len / 60)}|${state.stillLoading}`;
+    if (!state.stillLoading && state.rs === "complete" && curSig === lastSig) {
+      stableTicks += 1;
+      if (stableTicks >= 2) break;
+    } else {
+      stableTicks = 0;
+    }
+    lastSig = curSig;
+  }
+}
+
+async function applyStepViewportBehavior(page, stepNum) {
+  if (stepNum >= 7 && stepNum <= 13) {
+    await page.evaluate((s) => {
+      const maxScroll = Math.max(0, (document.documentElement.scrollHeight || 800) - 800);
+      if (maxScroll > 100) {
+        const frac = (s - 6) / 8;
+        window.scrollTo({ top: Math.round(maxScroll * frac), behavior: "instant" });
+      }
+    }, stepNum);
+    await new Promise((r) => setTimeout(r, 250));
+  } else if (stepNum >= 14) {
+    await page.evaluate(() => {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+    await new Promise((r) => setTimeout(r, 220));
+  }
+}
+
+async function collectLiveMetrics(page) {
+  return page.evaluate(() => {
+    const obs = window.__aiuaRuntimeObserver || {};
+    return {
+      url: window.location.href,
+      title: document.title || "Untitled Page",
+      readyState: document.readyState || "loading",
+      elements: document.querySelectorAll("*").length,
+      scripts: document.querySelectorAll("script").length,
+      styles: document.querySelectorAll('link[rel="stylesheet"]').length,
+      images: document.querySelectorAll("img").length,
+      links: document.querySelectorAll("a").length,
+      forms: document.querySelectorAll("form").length,
+      bodyLen: (document.body?.innerText || "").trim().length,
+      ldCount: document.querySelectorAll('script[type*="ld+json"]').length,
+      runtimeScriptsCount: Array.isArray(obs.runtimeAddedScripts) ? obs.runtimeAddedScripts.length : 0,
+      runtimeLdCount: Array.isArray(obs.runtimeAddedLd) ? obs.runtimeAddedLd.length : 0
+    };
+  });
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ success: false, error: "Method not allowed" });
@@ -223,7 +308,8 @@ module.exports = async function handler(req, res) {
 
   const action = String(body.action || "inspect").toLowerCase();
   const step = Math.max(1, Math.min(15, Number(body.step || 1)));
-  const waitMs = Math.max(800, Math.min(8000, Number(body.waitMs || 4500)));
+  const stepsList = Array.isArray(body.steps) ? body.steps.map(Number).filter((n) => n >= 1 && n <= 15) : null;
+  const waitMs = Math.max(1200, Math.min(10000, Number(body.waitMs || 5500)));
 
   let browser = null;
   try {
@@ -252,63 +338,41 @@ module.exports = async function handler(req, res) {
       }
     });
 
-    await page.goto(validUrl, { waitUntil: "domcontentloaded", timeout: 22000 });
+    await page.goto(validUrl, { waitUntil: "domcontentloaded", timeout: 24000 });
+
+    if (action === "live_window" && stepsList && stepsList.length > 0) {
+      // Capture up to 3 continuous 5-second snapshots in ONE persistent Chromium page (keeps hydration/PDF alive!)
+      const frames = [];
+      const firstStep = stepsList[0];
+      const initWait = firstStep === 1 ? 2600 : 6200;
+      await waitForPageHydration(page, initWait, firstStep > 1);
+
+      for (let idx = 0; idx < stepsList.length; idx++) {
+        const curStep = stepsList[idx];
+        if (idx > 0) {
+          await new Promise((r) => setTimeout(r, 4200));
+        }
+        await applyStepViewportBehavior(page, curStep);
+        const shotB64 = await page.screenshot({ type: "jpeg", quality: 80, encoding: "base64" });
+        const metrics = await collectLiveMetrics(page);
+        frames.push({
+          step: curStep,
+          screenshot_b64: `data:image/jpeg;base64,${shotB64}`,
+          metrics,
+          console_errors: [...consoleErrors],
+        });
+      }
+      return res.status(200).json({ success: true, action: "live_window", frames });
+    }
 
     if (action === "live_step") {
-      // Progressive load wait: step 1 settles minimal shell, later steps allow full data hydration & scroll sweep
-      const settleTargetMs = step <= 2 ? 900 : Math.min(4200, 1100 + step * 210);
-      const deadline = Date.now() + settleTargetMs;
-      let prevSig = "";
-      let stable = 0;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 350));
-        const st = await page.evaluate(() => ({
-          t: document.title || "",
-          rs: document.readyState || "loading",
-          len: (document.body?.innerText || "").trim().length
-        }));
-        const curSig = `${st.t}|${st.rs}|${Math.floor(st.len / 50)}`;
-        const loadingTitle = !st.t.trim() || st.t.toLowerCase().includes("loading");
-        if (step <= 2 && st.len > 40) break;
-        if (!loadingTitle && curSig === prevSig && st.rs === "complete") {
-          stable++;
-          if (stable >= 2) break;
-        } else {
-          stable = 0;
-        }
-        prevSig = curSig;
-      }
-
-      if (step >= 7 && step <= 13) {
-        await page.evaluate((s) => {
-          const maxScroll = Math.max(0, (document.documentElement.scrollHeight || 800) - 800);
-          if (maxScroll > 100) {
-            const frac = (s - 6) / 8;
-            window.scrollTo({ top: Math.round(maxScroll * frac), behavior: "instant" });
-          }
-        }, step);
-        await new Promise((r) => setTimeout(r, 220));
-      }
+      // Wait cleanly for real dynamic content/PDF hydration before capturing
+      const settleTargetMs = step <= 2 ? 2600 : 6200;
+      await waitForPageHydration(page, settleTargetMs, step > 2);
+      await applyStepViewportBehavior(page, step);
 
       const shotB64 = await page.screenshot({ type: "jpeg", quality: 80, encoding: "base64" });
-      const metrics = await page.evaluate(() => {
-        const obs = window.__aiuaRuntimeObserver || {};
-        return {
-          url: window.location.href,
-          title: document.title || "Untitled Page",
-          readyState: document.readyState || "loading",
-          elements: document.querySelectorAll("*").length,
-          scripts: document.querySelectorAll("script").length,
-          styles: document.querySelectorAll('link[rel="stylesheet"]').length,
-          images: document.querySelectorAll("img").length,
-          links: document.querySelectorAll("a").length,
-          forms: document.querySelectorAll("form").length,
-          bodyLen: (document.body?.innerText || "").trim().length,
-          ldCount: document.querySelectorAll('script[type*="ld+json"]').length,
-          runtimeScriptsCount: Array.isArray(obs.runtimeAddedScripts) ? obs.runtimeAddedScripts.length : 0,
-          runtimeLdCount: Array.isArray(obs.runtimeAddedLd) ? obs.runtimeAddedLd.length : 0
-        };
-      });
+      const metrics = await collectLiveMetrics(page);
 
       return res.status(200).json({
         success: true,
@@ -321,29 +385,7 @@ module.exports = async function handler(req, res) {
     }
 
     // Default action === "inspect": full DOM, metadata, OG, Twitter, runtime scripts & runtime JSON-LD
-    const deadline = Date.now() + waitMs;
-    let lastSig = "";
-    let stableCount = 0;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 400));
-      const snapState = await page.evaluate(() => {
-        const t = document.title || "";
-        const d = document.querySelector('meta[name="description"]')?.getAttribute("content") || "";
-        const ogT = document.querySelector('meta[property="og:title"]')?.getAttribute("content") || "";
-        const ld = document.querySelectorAll('script[type*="ld+json"]').length;
-        const wc = (document.body?.innerText || "").trim().length;
-        return { t, d, ogT, ld, wc, rs: document.readyState };
-      });
-      const sig = `${snapState.t}|${snapState.d}|${snapState.ogT}|${snapState.ld}|${Math.floor(snapState.wc / 40)}`;
-      const titleStillLoading = !snapState.t.trim() || snapState.t.toLowerCase().includes("loading");
-      if (!titleStillLoading && sig === lastSig && snapState.rs === "complete") {
-        stableCount++;
-        if (stableCount >= 2) break;
-      } else {
-        stableCount = 0;
-      }
-      lastSig = sig;
-    }
+    await waitForPageHydration(page, waitMs, true);
 
     const inspectPayload = await page.evaluate(() => {
       const metaMap = {};

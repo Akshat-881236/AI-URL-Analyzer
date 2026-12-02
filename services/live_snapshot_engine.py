@@ -707,19 +707,27 @@ class LiveSnapshotEngine:
         html_or_ctx: Any,
         worker_base_url: Optional[str] = None,
         prev_hash: str = "",
+        prev_shot_b64: str = "",
     ) -> Dict[str, Any]:
-        """Captures a genuine Chromium Base64 screenshot via serverless worker, falling back to virtual preview."""
+        """Captures a genuine Chromium Base64 screenshot via serverless worker with retry, falling back safely."""
         from services.runtime_renderer import call_serverless_browser_worker
 
         i = max(1, min(self.expected_snapshots, int(step_num)))
         elapsed = self._elapsed_for_step(i)
-        worker_res = call_serverless_browser_worker(
-            "live_step",
-            url,
-            worker_base_url=worker_base_url,
-            step=i,
-            timeout=22,
-        )
+        worker_res = None
+        if worker_base_url or os.getenv("BROWSER_WORKER_URL") or os.getenv("VERCEL_URL"):
+            for attempt in range(2):
+                worker_res = call_serverless_browser_worker(
+                    "live_step",
+                    url,
+                    worker_base_url=worker_base_url,
+                    step=i,
+                    timeout=32 if attempt == 0 else 28,
+                )
+                if worker_res and worker_res.get("screenshot_b64"):
+                    break
+                time.sleep(0.35)
+
         if worker_res and worker_res.get("screenshot_b64"):
             metrics = worker_res.get("metrics") or {}
             title = metrics.get("title") or "Web Page"
@@ -760,7 +768,12 @@ class LiveSnapshotEngine:
 
         snap = self.build_virtual_step_snapshot(i, url, html_or_ctx)
         out = snap.to_dict()
-        out["capture_engine"] = "virtual_preview"
+        # Preserve visual continuity if an earlier real Chromium capture exists for this timeline
+        if prev_shot_b64 and prev_shot_b64.startswith("data:image/"):
+            out["screenshot_b64"] = prev_shot_b64
+            out["capture_engine"] = "virtual_browser"
+        else:
+            out["capture_engine"] = "virtual_preview"
         return out
 
     @classmethod
@@ -782,6 +795,7 @@ class LiveSnapshotEngine:
         url: str = "",
         initial_html: str = "",
         worker_base_url: Optional[str] = None,
+        prev_shot_b64: str = "",
     ) -> Dict[str, Any]:
         """Captures and appends a single frame (1..15) every 5s up to 75s using real Chromium when available."""
         engine = cls(observation_seconds=75, interval_seconds=5.0)
@@ -791,6 +805,7 @@ class LiveSnapshotEngine:
         target_url = url
         saved_worker_url = worker_base_url
         prev_hash = ""
+        saved_shot = prev_shot_b64
         with cls._sessions_lock:
             sess = cls._sessions.get(session_id) if session_id else None
             if sess:
@@ -799,6 +814,11 @@ class LiveSnapshotEngine:
                 saved_worker_url = saved_worker_url or sess.get("_worker_base_url")
                 if sess.get("snapshots"):
                     prev_hash = sess["snapshots"][-1].get("merkle_root_hash", "")
+                    if not saved_shot:
+                        for prev_s in reversed(sess["snapshots"]):
+                            if prev_s.get("capture_engine") == "virtual_browser" and prev_s.get("screenshot_b64"):
+                                saved_shot = prev_s["screenshot_b64"]
+                                break
 
         if not ctx:
             ctx = engine._extract_virtual_loader_context(target_url, initial_html)
@@ -809,6 +829,7 @@ class LiveSnapshotEngine:
             html_or_ctx=ctx,
             worker_base_url=saved_worker_url,
             prev_hash=prev_hash,
+            prev_shot_b64=saved_shot,
         )
         is_last = step_clamped >= engine.expected_snapshots
 

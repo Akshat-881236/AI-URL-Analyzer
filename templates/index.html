@@ -1218,26 +1218,6 @@
     </div>
   </div>
 
-  <!-- Generic Responsive System Modal (Alert, Confirm, Prompt) -->
-  <div class="modal-backdrop hidden" id="appSystemModal" role="dialog" aria-modal="true">
-    <div class="modal-dialog system-modal-dialog">
-      <div class="modal-header">
-        <h4 class="modal-title" id="sysModalTitle">Notification</h4>
-        <button type="button" class="modal-close-btn" id="btnSysModalClose">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="sys-modal-message" id="sysModalMessage"></p>
-        <div class="sys-modal-prompt-wrap hidden" id="sysModalPromptWrap">
-          <input type="text" class="search-input" id="sysModalInput" placeholder="Enter value...">
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary btn-sm" id="btnSysModalCancel">Cancel</button>
-        <button type="button" class="btn btn-primary btn-sm" id="btnSysModalConfirm">OK</button>
-      </div>
-    </div>
-  </div>
-
   <!-- External Link Interstitial Confirmation Modal -->
   <div class="modal-backdrop hidden" id="externalLinkModal" role="dialog" aria-modal="true">
     <div class="modal-dialog ext-link-dialog">
@@ -1511,6 +1491,26 @@
         <button type="button" class="btn btn-secondary btn-sm hidden" id="btnQeSignIn">Sign In with DPGNotes</button>
         <button type="button" class="btn btn-secondary btn-sm" id="btnQeDismiss">Close</button>
         <button type="button" class="btn btn-primary btn-sm" id="btnQeUpgradePlan">View Plans &amp; Upgrade</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Responsive System Modal (Alert, Confirm, Prompt) - Highest z-index layer -->
+  <div class="modal-backdrop system-modal-backdrop hidden" id="appSystemModal" role="dialog" aria-modal="true">
+    <div class="modal-dialog system-modal-dialog">
+      <div class="modal-header">
+        <h4 class="modal-title" id="sysModalTitle">Notification</h4>
+        <button type="button" class="modal-close-btn" id="btnSysModalClose">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="sys-modal-message" id="sysModalMessage"></p>
+        <div class="sys-modal-prompt-wrap hidden" id="sysModalPromptWrap">
+          <input type="text" class="search-input" id="sysModalInput" placeholder="Enter value...">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnSysModalCancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnSysModalConfirm">OK</button>
       </div>
     </div>
   </div>

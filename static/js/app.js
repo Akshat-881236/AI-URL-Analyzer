@@ -81,7 +81,7 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     },
 
-    async saveAudit(auditData) {
+    async saveAudit(auditData, ownerUid = null) {
       try {
         const db = await this.open();
         if (!db) return null;
@@ -90,9 +90,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const sessionSlug = auditData.routing?.session_slug || auditData.session_id || `audit_${Date.now()}`;
         const finalUrl = auditData.summary?.final_url || "";
+        const resolvedOwner = String(ownerUid || getActiveOwnerUid());
         const record = {
           id: sessionSlug,
           session_slug: sessionSlug,
+          owner_uid: resolvedOwner,
           url: finalUrl,
           slug: auditData.routing?.slug || "",
           timestamp: Date.now(),
@@ -112,12 +114,16 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     },
 
-    async upsertRecord(record) {
+    async upsertRecord(record, ownerUid = null) {
       try {
         const db = await this.open();
         if (!db || !record || !record.id) return false;
+        const scopedRecord = {
+          ...record,
+          owner_uid: String(record.owner_uid || ownerUid || getActiveOwnerUid())
+        };
         const tx = db.transaction(this.STORE_NAME, "readwrite");
-        tx.objectStore(this.STORE_NAME).put(record);
+        tx.objectStore(this.STORE_NAME).put(scopedRecord);
         return new Promise((resolve) => {
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
@@ -147,19 +153,58 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     },
 
-    async getAudit(sessionSlug) {
+    async getScopedAudits(ownerUid = null) {
+      const targetOwner = String(ownerUid || getActiveOwnerUid());
+      const all = await this.getAllAudits();
+      return all.filter((r) => String(r.owner_uid || "guest") === targetOwner);
+    },
+
+    async getAuditForOwner(sessionSlug, ownerUid = null) {
       try {
+        const targetOwner = String(ownerUid || getActiveOwnerUid());
         const db = await this.open();
         if (!db) return null;
         const tx = db.transaction(this.STORE_NAME, "readonly");
         const store = tx.objectStore(this.STORE_NAME);
         const req = store.get(sessionSlug);
         return new Promise((resolve) => {
-          req.onsuccess = () => resolve(req.result ? req.result.data : null);
+          req.onsuccess = () => {
+            const rec = req.result;
+            if (!rec) return resolve(null);
+            if (String(rec.owner_uid || "guest") !== targetOwner) return resolve(null);
+            return resolve(rec.data || null);
+          };
           req.onerror = () => resolve(null);
         });
       } catch (e) {
         return null;
+      }
+    },
+
+    async getAudit(sessionSlug) {
+      return this.getAuditForOwner(sessionSlug, getActiveOwnerUid());
+    },
+
+    async deleteAuditsByOwner(ownerUid) {
+      try {
+        const targetOwner = String(ownerUid || "");
+        if (!targetOwner) return false;
+        const all = await this.getAllAudits();
+        const toDelete = all.filter((r) => String(r.owner_uid || "guest") === targetOwner);
+        if (toDelete.length === 0) return true;
+        const db = await this.open();
+        if (!db) return false;
+        const tx = db.transaction(this.STORE_NAME, "readwrite");
+        const store = tx.objectStore(this.STORE_NAME);
+        toDelete.forEach((r) => {
+          if (r.id || r.session_slug) store.delete(r.id || r.session_slug);
+        });
+        return new Promise((resolve) => {
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      } catch (e) {
+        return false;
       }
     },
 
@@ -199,6 +244,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // Replaces all native alert/confirm/prompt calls
   // ==========================================================================
   const CustomModal = {
+    _bringToFront(modal) {
+      if (modal.parentNode && modal.parentNode.lastElementChild !== modal) {
+        modal.parentNode.appendChild(modal);
+      }
+      modal.style.zIndex = "3000";
+      modal.classList.remove("hidden");
+    },
+
     alert(title, message, callback) {
       const modal = document.getElementById("appSystemModal");
       if (!modal) return window.alert(message);
@@ -218,7 +271,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       confirmBtn.onclick = close;
       document.getElementById("btnSysModalClose").onclick = close;
-      modal.classList.remove("hidden");
+      this._bringToFront(modal);
+      confirmBtn.focus();
     },
 
     confirm(title, message) {
@@ -247,7 +301,8 @@ document.addEventListener("DOMContentLoaded", () => {
         confirmBtn.onclick = handleConfirm;
         document.getElementById("btnSysModalCancel").onclick = handleCancel;
         document.getElementById("btnSysModalClose").onclick = handleCancel;
-        modal.classList.remove("hidden");
+        this._bringToFront(modal);
+        confirmBtn.focus();
       });
     },
 
@@ -280,7 +335,7 @@ document.addEventListener("DOMContentLoaded", () => {
         confirmBtn.onclick = handleConfirm;
         document.getElementById("btnSysModalCancel").onclick = handleCancel;
         document.getElementById("btnSysModalClose").onclick = handleCancel;
-        modal.classList.remove("hidden");
+        this._bringToFront(modal);
         input.focus();
       });
     }
@@ -553,6 +608,28 @@ document.addEventListener("DOMContentLoaded", () => {
     try { return JSON.parse(localStorage.getItem(DPG_USER_KEY) || "null"); } catch (_) { return null; }
   })();
   let dpgQuotaState = null;
+  let currentAuditOwnerUid = "";
+
+  function getActiveOwnerUid() {
+    return (dpgSessionToken && dpgUserProfile?.uid) ? String(dpgUserProfile.uid) : "guest";
+  }
+
+  function resetActiveReportViewIfScopedOut(allowedOwnerUid) {
+    if (!currentAuditData) return;
+    if (currentAuditOwnerUid && currentAuditOwnerUid !== allowedOwnerUid) {
+      currentAuditData = null;
+      currentAuditOwnerUid = "";
+      liveStreamRunId += 1;
+      if (livePollTimer) {
+        clearInterval(livePollTimer);
+        livePollTimer = null;
+      }
+      if (resultsDashboard) resultsDashboard.classList.add("hidden");
+      if (window.location.pathname.startsWith("/reports/")) {
+        window.history.replaceState({}, "", "/");
+      }
+    }
+  }
 
   function getIstDateKeys() {
     const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString();
@@ -731,6 +808,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const q = getCurrentQuotaDisplay();
     const plan = q.plan || { id: "free", name: "Freemium", active: false };
     const rem = q.remaining || {};
+    const lim = q.limits || {};
     const quotaText = document.getElementById("quotaSummaryText");
     const navPlanLabel = document.getElementById("navPlanLabel");
     const navAuthLabel = document.getElementById("navAuthLabel");
@@ -739,13 +817,13 @@ document.addEventListener("DOMContentLoaded", () => {
     const planCoinsPill = document.getElementById("planCoinsPill");
 
     if (plan.active) {
-      const msg = `${plan.name}: ${rem.quick ?? 0} Quick \u2022 ${rem.deep ?? 0} Full \u2022 ${rem.live ?? 0} Live remaining today (${plan.daysRemaining || 30}d left)`;
+      const msg = `${plan.name} Left: ${rem.quick ?? 0}/${lim.quickPerDay || 5} Quick \u2022 ${rem.deep ?? 0}/${lim.deepPerDay || 3} Full \u2022 ${rem.live ?? 0}/${lim.livePerDay || 1} Live today (${plan.daysRemaining || 30}d left)`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = plan.name.replace(" Plan", "");
       if (planCurTitle) planCurTitle.textContent = `${plan.name} \u2022 Active`;
       if (planCurSub) planCurSub.textContent = msg;
     } else {
-      const msg = `Freemium: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live this month \u2022 ${rem.liveToday ?? 1}/1 today`;
+      const msg = `Freemium Left: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live/mo \u2022 ${rem.liveToday ?? 1}/1 today`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = "Plans";
       if (planCurTitle) planCurTitle.textContent = "Freemium Plan";
@@ -815,13 +893,15 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function migrateLocalAuditsToCloud() {
-    if (!dpgSessionToken) return;
+    if (!dpgSessionToken || !dpgUserProfile?.uid) return;
     try {
-      const localList = await AuditHistoryDB.getAllAudits();
+      const uid = String(dpgUserProfile.uid);
+      const localList = await AuditHistoryDB.getScopedAudits(uid);
       if (Array.isArray(localList) && localList.length > 0) {
         const mapped = localList.map((s) => ({
           id: s.id || s.session_slug,
           session_slug: s.session_slug || s.id,
+          owner_uid: uid,
           action_id: s.data?.routing?.action_id || "",
           token_id: s.data?.routing?.token_id || "",
           url: s.url || s.final_url || "",
@@ -859,11 +939,14 @@ document.addEventListener("DOMContentLoaded", () => {
         dpgQuotaState = data.quota;
         localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
       } else if (status === 401) {
+        const expiredUid = dpgUserProfile?.uid ? String(dpgUserProfile.uid) : "";
         dpgSessionToken = "";
         dpgUserProfile = null;
         dpgQuotaState = null;
         localStorage.removeItem(DPG_TOKEN_KEY);
         localStorage.removeItem(DPG_USER_KEY);
+        if (expiredUid) await AuditHistoryDB.deleteAuditsByOwner(expiredUid);
+        resetActiveReportViewIfScopedOut("guest");
       }
     }
     updateQuotaAndAuthUI();
@@ -871,11 +954,17 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function completeDpgLoginSuccess(data) {
+    const prevUid = dpgUserProfile?.uid ? String(dpgUserProfile.uid) : "";
+    const nextUid = data.user?.uid ? String(data.user.uid) : "";
+    if (prevUid && prevUid !== nextUid) {
+      await AuditHistoryDB.deleteAuditsByOwner(prevUid);
+    }
     dpgSessionToken = data.token;
     dpgUserProfile = data.user;
     dpgQuotaState = data.quota || null;
     localStorage.setItem(DPG_TOKEN_KEY, dpgSessionToken);
     localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
+    resetActiveReportViewIfScopedOut(getActiveOwnerUid());
     await migrateLocalAuditsToCloud();
     await refreshDpgAccountAndSync();
     document.getElementById("dpgAuthModal")?.classList.add("hidden");
@@ -1039,14 +1128,20 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btnDpgSignOut")?.addEventListener("click", async () => {
     const ok = await CustomModal.confirm("Sign Out", "Sign out of DPGNotes on AI URL Analyzer? Your synced reports stay safely in your DPGNotes account.");
     if (!ok) return;
+    const prevUid = dpgUserProfile?.uid ? String(dpgUserProfile.uid) : "";
     dpgSessionToken = "";
     dpgUserProfile = null;
     dpgQuotaState = null;
     localStorage.removeItem(DPG_TOKEN_KEY);
     localStorage.removeItem(DPG_USER_KEY);
+    if (prevUid) {
+      await AuditHistoryDB.deleteAuditsByOwner(prevUid);
+    }
+    resetActiveReportViewIfScopedOut("guest");
+    dpgAuthModal?.classList.add("hidden");
     updateQuotaAndAuthUI();
     await syncHistoryButtonVisibility();
-    showToast("Signed out.");
+    showToast("Signed out safely. Account reports cleared from this browser.");
   });
 
   // Plan Purchase Actions (DPGCoins Auto-Upgrade & Manual UPI Proof)
@@ -1225,6 +1320,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       currentAuditData = data;
+      currentAuditOwnerUid = getActiveOwnerUid();
       if (data.quota_status) {
         dpgQuotaState = data.quota_status;
       } else {
@@ -2577,6 +2673,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   let livePollTimer = null;
+  let liveStreamRunId = 0;
 
   /**
    * Live Page Load Preview Initializer (15 Snapshots every 5 Seconds across 75 Seconds strictly)
@@ -2585,6 +2682,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!url) return;
     liveSnapshots = [];
     currentSnapIndex = 0;
+    liveStreamRunId += 1;
     pausePlayback();
     if (livePollTimer) {
       clearInterval(livePollTimer);
@@ -2715,6 +2813,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Mode 1: Serverless 5s step-by-step Chromium/Virtual streaming (strictly 15 x 5s = 75s)
       if (startData.status === "streaming_steps") {
+        liveStreamRunId += 1;
+        const activeRunId = liveStreamRunId;
         liveSnapshots = Array.isArray(startData.snapshots) ? [...startData.snapshots] : [];
         if (liveSnapshotScrubber) liveSnapshotScrubber.max = 14;
         if (liveSnapshots.length > 0) {
@@ -2725,61 +2825,100 @@ document.addEventListener("DOMContentLoaded", () => {
           }
         }
 
-        let nextStep = liveSnapshots.length + 1;
-        livePollTimer = setInterval(async () => {
-          const stepToFetch = nextStep;
-          if (stepToFetch > 15) {
-            clearInterval(livePollTimer);
-            livePollTimer = null;
-            return;
+        const getBestPrevShotB64 = () => {
+          for (let i = liveSnapshots.length - 1; i >= 0; i--) {
+            if (liveSnapshots[i]?.capture_engine === "virtual_browser" && liveSnapshots[i]?.screenshot_b64) {
+              return liveSnapshots[i].screenshot_b64;
+            }
           }
-          nextStep += 1;
-          try {
-            const stepRes = await fetch("/api/live-audit/step", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                session_id: liveSessionId,
-                live_token: liveToken,
-                url: targetUrl,
-                step: stepToFetch
-              })
-            });
-            if (stepRes.status === 403) {
-              clearInterval(livePollTimer);
-              livePollTimer = null;
-              if (statusBadge) statusBadge.textContent = "Quota Reached";
-              if (btn) btn.disabled = false;
-              const qErr = await stepRes.json().catch(() => ({}));
-              openQuotaExceededModal("live", qErr.quota || null, qErr.error);
-              return;
+          for (let i = liveSnapshots.length - 1; i >= 0; i--) {
+            if (liveSnapshots[i]?.screenshot_b64) return liveSnapshots[i].screenshot_b64;
+          }
+          return "";
+        };
+
+        (async () => {
+          let lastCycleStart = Date.now();
+          for (let stepToFetch = liveSnapshots.length + 1; stepToFetch <= 15; stepToFetch += 1) {
+            if (activeRunId !== liveStreamRunId) return;
+
+            const elapsedSinceLast = Date.now() - lastCycleStart;
+            const waitMs = Math.max(350, 5000 - elapsedSinceLast);
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+            if (activeRunId !== liveStreamRunId) return;
+
+            lastCycleStart = Date.now();
+            const elapsedLabel = (stepToFetch * 5).toFixed(1);
+            if (notice) {
+              notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${stepToFetch} of 15 (${elapsedLabel}s / 75.0s)...</span>`;
             }
-            if (!stepRes.ok) return;
-            const stepData = await stepRes.json();
-            if (stepData.snapshot) {
-              liveSnapshots.push(stepData.snapshot);
-              if (liveSnapshotScrubber) {
-                liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
-              }
-              refreshTimelineTicks();
-              seekSnapshot(liveSnapshots.length - 1);
-              const elapsedSec = (stepToFetch * 5).toFixed(1);
-              if (notice) {
-                notice.innerHTML = `<span class="dot-indicator amber"></span><span>Capturing live preview: Snapshot ${stepToFetch} of 15 (${elapsedSec}s / 75.0s)...</span>`;
+
+            const prevShotB64 = getBestPrevShotB64();
+            let stepData = null;
+
+            for (let attempt = 0; attempt < 2; attempt += 1) {
+              if (activeRunId !== liveStreamRunId) return;
+              try {
+                const stepRes = await fetch("/api/live-audit/step", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    session_id: liveSessionId,
+                    live_token: liveToken,
+                    url: targetUrl,
+                    step: stepToFetch,
+                    prev_screenshot_b64: prevShotB64
+                  })
+                });
+                if (stepRes.status === 403) {
+                  if (statusBadge) statusBadge.textContent = "Quota Reached";
+                  if (btn) btn.disabled = false;
+                  const qErr = await stepRes.json().catch(() => ({}));
+                  openQuotaExceededModal("live", qErr.quota || null, qErr.error);
+                  return;
+                }
+                if (stepRes.ok) {
+                  stepData = await stepRes.json();
+                  if (stepData && stepData.snapshot) break;
+                }
+              } catch (_) {}
+              if (attempt === 0) {
+                await new Promise((resolve) => setTimeout(resolve, 900));
               }
             }
-            if (stepToFetch >= 15 || stepData.status === "completed") {
-              clearInterval(livePollTimer);
-              livePollTimer = null;
-              if (statusBadge) statusBadge.textContent = "Completed";
-              if (notice) {
-                notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (5s intervals, 75s total) are ready to replay.</span>`;
-              }
-              if (btn) btn.disabled = false;
-              showToast("All 15 live snapshots (75s) captured!");
+
+            if (activeRunId !== liveStreamRunId) return;
+
+            let snapObj = stepData?.snapshot || null;
+            if (!snapObj) {
+              const baseSnap = liveSnapshots[liveSnapshots.length - 1] || {};
+              snapObj = {
+                ...baseSnap,
+                snapshot_number: stepToFetch,
+                elapsed_seconds: stepToFetch * 5.0,
+                screenshot_b64: prevShotB64 || baseSnap.screenshot_b64 || "",
+                stage_label: baseSnap.stage_label || "Visual Continuity",
+                content_changed: false,
+                dom_metrics: baseSnap.dom_metrics || { elements: 0, links: 0, scripts: 0, styles: 0, images: 0, load_state: "interactive" }
+              };
             }
-          } catch (_) {}
-        }, 5000);
+
+            liveSnapshots.push(snapObj);
+            if (liveSnapshotScrubber) {
+              liveSnapshotScrubber.max = Math.max(0, liveSnapshots.length - 1);
+            }
+            refreshTimelineTicks();
+            seekSnapshot(liveSnapshots.length - 1);
+          }
+
+          if (activeRunId !== liveStreamRunId) return;
+          if (statusBadge) statusBadge.textContent = "Completed";
+          if (notice) {
+            notice.innerHTML = `<span class="dot-indicator green"></span><span>Live capture finished! All ${liveSnapshots.length} snapshots (5s intervals, 75s total) are ready to replay.</span>`;
+          }
+          if (btn) btn.disabled = false;
+          showToast("All 15 live snapshots (75s) captured!");
+        })();
         return;
       }
 
@@ -2979,10 +3118,11 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function getCombinedHistoryRecords() {
-    const localList = await AuditHistoryDB.getAllAudits();
+    const ownerUid = getActiveOwnerUid();
+    const localList = await AuditHistoryDB.getScopedAudits(ownerUid);
     const mergedMap = new Map();
 
-    if (dpgSessionToken) {
+    if (dpgSessionToken && ownerUid !== "guest") {
       const { ok, data } = await dpgProxyFetch("api/url-analyzer/audits", { method: "GET" });
       if (ok && Array.isArray(data.audits)) {
         for (const a of data.audits) {
@@ -2995,6 +3135,7 @@ document.addEventListener("DOMContentLoaded", () => {
             id: sessionSlug,
             cloudId: a.id || a.auditId,
             session_slug: sessionSlug,
+            owner_uid: ownerUid,
             url: (parsedRaw && parsedRaw.url) || a.url,
             slug: (parsedRaw && parsedRaw.slug) || "",
             title: a.title || (parsedRaw && parsedRaw.data?.metadata?.title) || a.url,
@@ -3008,6 +3149,7 @@ document.addEventListener("DOMContentLoaded", () => {
             await AuditHistoryDB.upsertRecord({
               id: rec.id,
               session_slug: rec.session_slug,
+              owner_uid: ownerUid,
               url: rec.url,
               slug: rec.slug,
               timestamp: rec.timestamp,
@@ -3015,7 +3157,7 @@ document.addEventListener("DOMContentLoaded", () => {
               overall_score: rec.overall_score,
               overall_rating: rec.overall_rating,
               data: rec.data
-            });
+            }, ownerUid);
           }
           const key = rec.session_slug || rec.id;
           if (key && !mergedMap.has(key)) mergedMap.set(key, rec);
@@ -3028,6 +3170,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (key && !mergedMap.has(key)) {
         mergedMap.set(key, {
           ...s,
+          owner_uid: s.owner_uid || ownerUid,
           title: s.data?.metadata?.title || s.url
         });
       }
@@ -3076,6 +3219,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
           if (s.data) {
             currentAuditData = s.data;
+            currentAuditOwnerUid = getActiveOwnerUid();
             const reportsPath = s.data.routing?.reports_path || `/reports/${s.session_slug || s.id}`;
             window.history.pushState({ type: "report", slug: s.session_slug }, "", reportsPath);
             renderDashboard(s.data);
@@ -3200,10 +3344,11 @@ document.addEventListener("DOMContentLoaded", () => {
         "Are you sure you want to delete all saved website audit records?"
       );
       if (confirmed) {
+        const ownerUid = getActiveOwnerUid();
         if (dpgSessionToken) {
           await dpgProxyFetch("api/url-analyzer/audits/clear", { method: "POST" });
         }
-        await AuditHistoryDB.clearAll();
+        await AuditHistoryDB.deleteAuditsByOwner(ownerUid);
         await syncHistoryButtonVisibility();
         if (historyListContainer) {
           historyListContainer.innerHTML = `<div class="text-muted" style="padding: 1rem;">All audit history has been cleared.</div>`;
@@ -3245,8 +3390,9 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      let cached = await AuditHistoryDB.getAudit(sessionSlug);
-      if (!cached && dpgSessionToken) {
+      const ownerUid = getActiveOwnerUid();
+      let cached = await AuditHistoryDB.getAuditForOwner(sessionSlug, ownerUid);
+      if (!cached && dpgSessionToken && ownerUid !== "guest") {
         const res = await dpgProxyFetch(`api/url-analyzer/audits/by-slug?slug=${encodeURIComponent(sessionSlug)}`, { method: "GET" });
         const aud = res.ok && res.data?.audit ? res.data.audit : null;
         if (aud) {
@@ -3256,12 +3402,13 @@ document.addEventListener("DOMContentLoaded", () => {
           }
           cached = (parsedRaw && parsedRaw.data) || aud.reportSnapshot || null;
           if (cached && parsedRaw) {
-            await AuditHistoryDB.upsertRecord(parsedRaw);
+            await AuditHistoryDB.upsertRecord({ ...parsedRaw, owner_uid: ownerUid }, ownerUid);
           }
         }
       }
       if (cached) {
         currentAuditData = cached;
+        currentAuditOwnerUid = ownerUid;
         renderDashboard(cached);
         resultsDashboard.classList.remove("hidden");
         showToast("Loaded saved report.");
@@ -3411,7 +3558,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function renderMissingHistoryScreen() {
     let hasOtherRecords = false;
     try {
-      const all = await AuditHistoryDB.getAllAudits();
+      const all = await AuditHistoryDB.getScopedAudits(getActiveOwnerUid());
       hasOtherRecords = Array.isArray(all) && all.length > 0;
     } catch (e) {
       hasOtherRecords = false;
