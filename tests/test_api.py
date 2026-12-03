@@ -901,3 +901,15 @@ def test_paid_plan_quota_real_usage_and_exceeded_messages(mock_req, client):
         assert marker in js_txt
 
 
+def test_gsc_html_verification_route(client):
+    """Verify Google Search Console HTML verification file in templates/ is served at root /google<token>.html."""
+    res = client.get("/googled18820a1f652dbfe.html")
+    assert res.status_code == 200
+    assert "text/html" in res.content_type
+    assert res.get_data(as_text=True).strip() == "google-site-verification: googled18820a1f652dbfe.html"
+
+    missing = client.get("/google0000000000000000.html")
+    assert missing.status_code == 404
+
+
+

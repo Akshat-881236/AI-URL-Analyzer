@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import secrets
 import sys
 import urllib.parse
@@ -305,6 +306,23 @@ def create_app(config_class=None):
         if os.path.exists(os.path.join(templates_dir, "favicon.png")):
             return send_from_directory(templates_dir, "favicon.png", mimetype="image/png")
         return send_from_directory(os.path.join(app.root_path, "static"), "favicon.png", mimetype="image/png")
+
+    @app.route("/google<token>.html")
+    @limiter.exempt
+    def google_site_verification(token: str):
+        """Serves Google Search Console HTML verification files from templates/, static/, or root."""
+        if not re.fullmatch(r"[a-fA-F0-9]{10,40}", token or ""):
+            return _render_http_error(404, "Resource not found", "NotFound")
+        filename = f"google{token}.html"
+        for folder in (
+            os.path.join(app.root_path, "templates"),
+            os.path.join(app.root_path, "static"),
+            app.root_path,
+        ):
+            candidate = os.path.join(folder, filename)
+            if os.path.isfile(candidate):
+                return send_from_directory(folder, filename, mimetype="text/html")
+        return _render_http_error(404, "Resource not found", "NotFound")
 
     @app.route("/robots.txt")
     def robots_txt():
