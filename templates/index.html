@@ -208,7 +208,7 @@
             <!-- Live Plan & Remaining Allowance Strip -->
             <div class="quota-status-bar" id="quotaStatusBar">
               <div class="quota-summary-text" id="quotaSummaryText">
-                Freemium: 3 Quick Checks &bull; 1 Full Site Review &bull; 5 Live Previews/mo, max 1/day
+                Freemium Used: 0/3 Quick (3 left) &bull; 0/1 Full (1 left) &bull; 0/5 Live/mo, 0/1 today
               </div>
               <button type="button" class="btn-link-quota" id="btnHeroUpgrade">Plans &amp; DPGNotes Sync</button>
             </div>
@@ -1380,7 +1380,7 @@
         <div class="plan-current-banner" id="planCurrentBanner">
           <div>
             <strong id="planCurrentTitle">Freemium Plan</strong>
-            <div class="plan-current-sub" id="planCurrentSub">3 Quick Checks/mo &bull; 1 Full Review/mo &bull; 5 Live Previews/mo (1/day)</div>
+            <div class="plan-current-sub" id="planCurrentSub">Freemium Used: 0/3 Quick (3 left) &bull; 0/1 Full (1 left) &bull; 0/5 Live/mo, 0/1 today (1 today left)</div>
           </div>
           <div class="plan-coins-pill" id="planCoinsPill">Guest Mode</div>
         </div>
@@ -1390,8 +1390,11 @@
         </p>
 
         <div class="plans-cards-grid">
-          <div class="plan-tier-card">
-            <div class="plan-tier-name">Go Plan</div>
+          <div class="plan-tier-card" data-plan-card="go">
+            <div class="plan-tier-head">
+              <div class="plan-tier-name">Go Plan</div>
+              <span class="plan-active-pill hidden" data-plan-active="go">Active Plan</span>
+            </div>
             <div class="plan-tier-price">&#8377;99 <span>/ 79,200 DPGCoins</span></div>
             <ul class="plan-tier-features">
               <li>5 Quick Checks / day</li>
@@ -1405,8 +1408,11 @@
             </div>
           </div>
 
-          <div class="plan-tier-card featured">
-            <div class="plan-tier-name">Pro Plan</div>
+          <div class="plan-tier-card featured" data-plan-card="pro">
+            <div class="plan-tier-head">
+              <div class="plan-tier-name">Pro Plan</div>
+              <span class="plan-active-pill hidden" data-plan-active="pro">Active Plan</span>
+            </div>
             <div class="plan-tier-price">&#8377;199 <span>/ 1,59,200 DPGCoins</span></div>
             <ul class="plan-tier-features">
               <li>15 Quick Checks / day</li>
@@ -1420,8 +1426,11 @@
             </div>
           </div>
 
-          <div class="plan-tier-card">
-            <div class="plan-tier-name">Plus Plan</div>
+          <div class="plan-tier-card" data-plan-card="plus">
+            <div class="plan-tier-head">
+              <div class="plan-tier-name">Plus Plan</div>
+              <span class="plan-active-pill hidden" data-plan-active="plus">Active Plan</span>
+            </div>
             <div class="plan-tier-price">&#8377;399 <span>/ 3,19,200 DPGCoins</span></div>
             <ul class="plan-tier-features">
               <li>25 Quick Checks / day</li>
@@ -1482,9 +1491,9 @@
           <!-- Populated dynamically with Used / Limit for Quick, Deep, Live -->
         </div>
 
-        <div class="qe-upgrade-hint">
-          <div class="qe-hint-title">Need higher limits right now?</div>
-          <p class="qe-hint-sub">Upgrade to Go (Rs 99), Pro (Rs 199), or Plus (Rs 399) for 30 days using DPGCoins or manual UPI verification.</p>
+        <div class="qe-upgrade-hint" id="qeUpgradeHintBox">
+          <div class="qe-hint-title" id="qeHintTitle">Need higher limits right now?</div>
+          <p class="qe-hint-sub" id="qeHintSub">Upgrade to Go (&#8377;99), Pro (&#8377;199), or Plus (&#8377;399) for 30 days using DPGCoins or manual UPI verification.</p>
         </div>
       </div>
       <div class="modal-footer qe-footer-actions">

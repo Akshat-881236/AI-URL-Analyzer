@@ -859,3 +859,45 @@ def test_live_step_preserves_prev_screenshot_continuity(client):
         assert body["snapshot"]["screenshot_b64"] == fake_prev_b64
         assert body["snapshot"]["capture_engine"] == "virtual_browser"
 
+
+@patch("services.dpgnotes_bridge.requests.request")
+def test_paid_plan_quota_real_usage_and_exceeded_messages(mock_req, client):
+    """Verify paid plans (Go, Pro, Plus) report real used/limit counts and tailored quota-exceeded messages."""
+    from services.dpgnotes_bridge import _AUTH_USAGE_FALLBACK, _ist_keys, issue_bridge_session_token
+
+    mock_render_404 = type("Resp", (), {"status_code": 404, "json": lambda self: {"error": "Endpoint not found"}, "text": "404"})()
+    mock_req.return_value = mock_render_404
+
+    day_k, _ = _ist_keys()
+    future_exp = int(__import__("time").time() * 1000) + 15 * 86400 * 1000
+
+    for plan_id, limits in [("go", (5, 3, 1)), ("pro", (15, 8, 5)), ("plus", (25, 14, 10))]:
+        uid = f"uid_{plan_id}_test"
+        token = issue_bridge_session_token({"uid": uid, "email": f"{plan_id}@dpgnotes.web.app", "name": plan_id.title()})
+        _AUTH_USAGE_FALLBACK.clear()
+        ua_doc = {
+            "activePlan": {"planId": plan_id, "expiresAt": future_exp, "paymentMethod": "dpg_coins"},
+            "usageDaily": {day_k: {"quick": limits[0], "deep": limits[1] - 1, "live": 0}},
+        }
+        with patch("services.dpgnotes_bridge._fs_get_doc", return_value=(200, ua_doc)):
+            chk_q = client.post(
+                "/api/dpgnotes/proxy/api/url-analyzer/quota/check-and-consume",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"kind": "quick"},
+            )
+            assert chk_q.status_code == 403
+            err_body = chk_q.get_json()
+            assert f"({limits[0]}/{limits[0]} used today)" in err_body["error"]
+            assert "Quick Checks" in err_body["error"]
+            if plan_id == "plus":
+                assert "Upgrade" not in err_body["error"]
+            else:
+                assert "Upgrade" in err_body["error"]
+
+    js_res = client.get("/static/js/app.js")
+    assert js_res.status_code == 200
+    js_txt = js_res.get_data(as_text=True)
+    for marker in ["syncGuestQuotaFromServer", "applyQuotaResponse", "PLAN_LIMITS_MAP", "Freemium Used:"]:
+        assert marker in js_txt
+
+

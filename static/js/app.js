@@ -596,6 +596,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================================================
   const DPG_TOKEN_KEY = "aiua_dpg_token";
   const DPG_USER_KEY = "aiua_dpg_user";
+  const DPG_QUOTA_KEY = "aiua_dpg_quota_v1";
   const GUEST_QUOTA_KEY = "aiua_guest_quota_v1";
   const CONSUMED_ACTIONS_KEY = "aiua_consumed_actions_v1";
 
@@ -603,11 +604,29 @@ document.addEventListener("DOMContentLoaded", () => {
     dpgnotes_web_base: "https://dpgnotes.web.app",
     manual_payment: { phone: "9953854901", upi_id: "9953854901@ybl", coins_per_inr: 800 }
   };
+  const PLAN_LIMITS_MAP = {
+    free: { quickPerMonth: 3, deepPerMonth: 1, livePerMonth: 5, livePerDay: 1 },
+    go: { quickPerDay: 5, deepPerDay: 3, livePerDay: 1 },
+    pro: { quickPerDay: 15, deepPerDay: 8, livePerDay: 5 },
+    plus: { quickPerDay: 25, deepPerDay: 14, livePerDay: 10 }
+  };
+
   let dpgSessionToken = localStorage.getItem(DPG_TOKEN_KEY) || "";
   let dpgUserProfile = (() => {
     try { return JSON.parse(localStorage.getItem(DPG_USER_KEY) || "null"); } catch (_) { return null; }
   })();
-  let dpgQuotaState = null;
+  let dpgQuotaState = (() => {
+    if (!dpgSessionToken) return null;
+    try {
+      const cached = JSON.parse(localStorage.getItem(DPG_QUOTA_KEY) || "null");
+      if (!cached || !cached.plan) return null;
+      const ist = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString();
+      const todayKey = ist.slice(0, 10);
+      if (cached.dayKey && cached.dayKey !== todayKey) return null;
+      return cached;
+    } catch (_) { return null; }
+  })();
+  let guestQuotaState = null;
   let currentAuditOwnerUid = "";
 
   function getActiveOwnerUid() {
@@ -686,9 +705,53 @@ document.addEventListener("DOMContentLoaded", () => {
     try { localStorage.setItem(GUEST_QUOTA_KEY, JSON.stringify(raw)); } catch (_) {}
   }
 
+  function syncGuestQuotaFromServer(serverQuota) {
+    if (!serverQuota || typeof serverQuota !== "object") return;
+    guestQuotaState = serverQuota;
+    const u = serverQuota.used || {};
+    const { dayKey, monthKey } = getIstDateKeys();
+    const state = getGuestUsageRecord();
+    const raw = state.raw || {};
+    raw.monthly = raw.monthly || {};
+    raw.daily = raw.daily || {};
+    raw.monthly[monthKey] = {
+      quick: Number(u.quickMonth ?? 0),
+      deep: Number(u.deepMonth ?? 0),
+      live: Number(u.liveMonth ?? 0)
+    };
+    raw.daily[dayKey] = {
+      quick: Number(u.quickToday ?? 0),
+      deep: Number(u.deepToday ?? 0),
+      live: Number(u.liveToday ?? 0)
+    };
+    try { localStorage.setItem(GUEST_QUOTA_KEY, JSON.stringify(raw)); } catch (_) {}
+  }
+
+  function applyQuotaResponse(quotaObj) {
+    if (!quotaObj || typeof quotaObj !== "object") return;
+    if (dpgSessionToken) {
+      dpgQuotaState = quotaObj;
+      try { localStorage.setItem(DPG_QUOTA_KEY, JSON.stringify(quotaObj)); } catch (_) {}
+    } else {
+      syncGuestQuotaFromServer(quotaObj);
+    }
+  }
+
   function getCurrentQuotaDisplay() {
     if (dpgSessionToken && dpgQuotaState && dpgQuotaState.plan) {
-      return dpgQuotaState;
+      const p = dpgQuotaState.plan || {};
+      const pId = String(p.id || "free").toLowerCase();
+      const baseLim = PLAN_LIMITS_MAP[pId] || PLAN_LIMITS_MAP.free;
+      return {
+        ...dpgQuotaState,
+        limits: { ...baseLim, ...(dpgQuotaState.limits || {}) }
+      };
+    }
+    if (!dpgSessionToken && guestQuotaState && guestQuotaState.plan) {
+      return {
+        ...guestQuotaState,
+        limits: { ...PLAN_LIMITS_MAP.free, ...(guestQuotaState.limits || {}) }
+      };
     }
     const g = getGuestUsageRecord();
     const qRem = Math.max(0, 3 - g.quickMonth);
@@ -705,7 +768,7 @@ document.addEventListener("DOMContentLoaded", () => {
         deepMonth: g.deepMonth,
         liveMonth: g.liveMonth
       },
-      limits: { quickPerMonth: 3, deepPerMonth: 1, livePerMonth: 5, livePerDay: 1 },
+      limits: { ...PLAN_LIMITS_MAP.free },
       remaining: { quick: qRem, deep: dRem, live: Math.min(lDayRem, lMoRem), liveToday: lDayRem, liveMonth: lMoRem }
     };
   }
@@ -721,34 +784,51 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const q = overrideQuota || getCurrentQuotaDisplay();
     const plan = q.plan || { id: "free", name: "Freemium", active: false };
+    const planId = String(plan.id || "free").toLowerCase();
     const rem = q.remaining || {};
     const used = q.used || {};
-    const lim = q.limits || {};
+    const lim = { ...(PLAN_LIMITS_MAP[planId] || PLAN_LIMITS_MAP.free), ...(q.limits || {}) };
     const isPaid = Boolean(plan.active);
+
+    const qLimVal = isPaid ? Number(lim.quickPerDay || 5) : Number(lim.quickPerMonth || 3);
+    const dLimVal = isPaid ? Number(lim.deepPerDay || 3) : Number(lim.deepPerMonth || 1);
+    const lLimVal = isPaid ? Number(lim.livePerDay || 1) : Number(lim.livePerDay || 1);
+    const lMoLimVal = Number(lim.livePerMonth || 5);
+
+    const qUsedVal = isPaid ? Number(used.quickToday ?? 0) : Number(used.quickMonth ?? 0);
+    const dUsedVal = isPaid ? Number(used.deepToday ?? 0) : Number(used.deepMonth ?? 0);
+    const lUsedVal = Number(used.liveToday ?? 0);
+    const lMoUsedVal = Number(used.liveMonth ?? 0);
+
+    const qLeftVal = Number(rem.quick ?? Math.max(0, qLimVal - qUsedVal));
+    const dLeftVal = Number(rem.deep ?? Math.max(0, dLimVal - dUsedVal));
+    const lDayLeftVal = Number(rem.liveToday ?? Math.max(0, lLimVal - lUsedVal));
+    const lMoLeftVal = Number(rem.liveMonth ?? Math.max(0, lMoLimVal - lMoUsedVal));
+    const lLeftVal = isPaid ? Number(rem.live ?? lDayLeftVal) : Number(rem.live ?? Math.min(lDayLeftVal, lMoLeftVal));
 
     const kindMeta = {
       quick: {
         badge: "Standard Quick Check",
         title: "Quick Audit Quota Exceeded",
         defaultMsg: isPaid
-          ? `You have used all ${lim.quickPerDay || 5} Quick Checks allowed today on your ${plan.name}.`
-          : "You have used all 3 Free Quick Checks included this month on Freemium."
+          ? `You have used ${qUsedVal}/${qLimVal} Quick Checks allowed today on your ${plan.name} (${qLeftVal} left today).`
+          : `You have used ${qUsedVal}/${qLimVal} Free Quick Checks included this month on Freemium (${qLeftVal} left).`
       },
       deep: {
         badge: "Deep Agentic Crawl",
         title: "Full Site Review Quota Exceeded",
         defaultMsg: isPaid
-          ? `You have used all ${lim.deepPerDay || 3} Full Site Reviews allowed today on your ${plan.name}.`
-          : "You have used the 1 Free Full Site Review included this month on Freemium."
+          ? `You have used ${dUsedVal}/${dLimVal} Full Site Reviews allowed today on your ${plan.name} (${dLeftVal} left today).`
+          : `You have used ${dUsedVal}/${dLimVal} Free Full Site Review included this month on Freemium (${dLeftVal} left).`
       },
       live: {
         badge: "Live Page Preview (75s)",
         title: "Live Preview Quota Exceeded",
         defaultMsg: isPaid
-          ? `You have used all ${lim.livePerDay || 1} Live Page Previews allowed today on your ${plan.name}.`
-          : ((rem.liveToday ?? 1) <= 0
-              ? "You have used today's 1 Free Live Preview (Freemium allows 1/day and up to 5/month)."
-              : "You have reached all 5 Free Live Previews allowed this month on Freemium.")
+          ? `You have used ${lUsedVal}/${lLimVal} Live Page Previews allowed today on your ${plan.name} (${lLeftVal} left today).`
+          : (lDayLeftVal <= 0
+              ? `You have used ${lUsedVal}/${lLimVal} Free Live Preview allowed today on Freemium (${lMoUsedVal}/${lMoLimVal} used this month, ${lMoLeftVal} left this month).`
+              : `You have used all ${lMoUsedVal}/${lMoLimVal} Free Live Previews allowed this month on Freemium (0 left this month).`)
       }
     }[quotaKind] || {
       badge: "Audit Quota",
@@ -763,34 +843,54 @@ document.addEventListener("DOMContentLoaded", () => {
     setTxt("qeReasonText", reasonText || kindMeta.defaultMsg);
     setTxt("qeResetNote", isPaid
       ? "Daily allowance resets automatically at 12:00 AM IST."
-      : (quotaKind === "live" && (rem.liveToday ?? 1) <= 0 && (rem.liveMonth ?? 0) > 0
-          ? "Daily Live Preview cap resets at 12:00 AM IST (monthly cap: 5/month)."
+      : (quotaKind === "live" && lDayLeftVal <= 0 && lMoLeftVal > 0
+          ? `Daily Live Preview cap resets at 12:00 AM IST (${lMoLeftVal}/${lMoLimVal} monthly previews still remaining).`
           : "Monthly Freemium allowances reset on the 1st of next month IST."));
+
+    const upgradeHintByPlan = {
+      free: {
+        title: "Need higher limits right now?",
+        sub: "Upgrade to Go (\u20B999: 5 Quick, 3 Full, 1 Live/day), Pro (\u20B9199: 15 Quick, 8 Full, 5 Live/day), or Plus (\u20B9399: 25 Quick, 14 Full, 10 Live/day) for 30 days using DPGCoins or manual UPI.",
+        btn: "View Plans & Upgrade"
+      },
+      go: {
+        title: "Need more daily audits than Go Plan?",
+        sub: "Upgrade to Pro (\u20B9199: 15 Quick, 8 Full, 5 Live/day) or Plus (\u20B9399: 25 Quick, 14 Full, 10 Live/day) for 30 days using DPGCoins or manual UPI.",
+        btn: "Upgrade to Pro / Plus"
+      },
+      pro: {
+        title: "Need even higher daily limits?",
+        sub: "Upgrade to Plus Plan (\u20B9399: 25 Quick Checks, 14 Full Reviews, 10 Live Previews/day) for 30 days using DPGCoins or manual UPI.",
+        btn: "Upgrade to Plus"
+      },
+      plus: {
+        title: "You are on the Plus Plan (Maximum Tier)",
+        sub: "Plus Plan provides 25 Quick Checks, 14 Full Site Reviews, and 10 Live Previews per day. Your daily allowances reset automatically at 12:00 AM IST.",
+        btn: "View Plan Details"
+      }
+    };
+    const hintMeta = (isPaid ? upgradeHintByPlan[planId] : upgradeHintByPlan.free) || upgradeHintByPlan.free;
+    setTxt("qeHintTitle", hintMeta.title);
+    setTxt("qeHintSub", hintMeta.sub);
+    setTxt("btnQeUpgradePlan", hintMeta.btn);
 
     const grid = document.getElementById("qeUsageGrid");
     if (grid) {
-      const qLimVal = isPaid ? (lim.quickPerDay || 5) : 3;
-      const dLimVal = isPaid ? (lim.deepPerDay || 3) : 1;
-      const lLimVal = isPaid ? (lim.livePerDay || 1) : 1;
-      const qUsedVal = isPaid ? (used.quickToday || 0) : (used.quickMonth || 0);
-      const dUsedVal = isPaid ? (used.deepToday || 0) : (used.deepMonth || 0);
-      const lUsedVal = used.liveToday || 0;
-
       grid.innerHTML = `
-        <div class="qe-usage-tile ${quotaKind === "quick" || (rem.quick ?? 1) <= 0 ? "exhausted" : ""}">
+        <div class="qe-usage-tile ${quotaKind === "quick" || qLeftVal <= 0 ? "exhausted" : ""}">
           <span class="qe-tile-k">Quick Checks</span>
           <span class="qe-tile-v">${qUsedVal} / ${qLimVal}</span>
-          <span class="qe-tile-sub">${isPaid ? "Per day" : "Per month"} • ${rem.quick ?? 0} left</span>
+          <span class="qe-tile-sub">${isPaid ? "Today" : "This month"} &bull; ${qLeftVal} left</span>
         </div>
-        <div class="qe-usage-tile ${quotaKind === "deep" || (rem.deep ?? 1) <= 0 ? "exhausted" : ""}">
+        <div class="qe-usage-tile ${quotaKind === "deep" || dLeftVal <= 0 ? "exhausted" : ""}">
           <span class="qe-tile-k">Full Site Reviews</span>
           <span class="qe-tile-v">${dUsedVal} / ${dLimVal}</span>
-          <span class="qe-tile-sub">${isPaid ? "Per day" : "Per month"} • ${rem.deep ?? 0} left</span>
+          <span class="qe-tile-sub">${isPaid ? "Today" : "This month"} &bull; ${dLeftVal} left</span>
         </div>
-        <div class="qe-usage-tile ${quotaKind === "live" || (rem.live ?? 1) <= 0 ? "exhausted" : ""}">
+        <div class="qe-usage-tile ${quotaKind === "live" || lLeftVal <= 0 ? "exhausted" : ""}">
           <span class="qe-tile-k">Live Previews</span>
           <span class="qe-tile-v">${lUsedVal} / ${lLimVal} today</span>
-          <span class="qe-tile-sub">${isPaid ? "Daily cap" : `${used.liveMonth || 0} / 5 this month`}</span>
+          <span class="qe-tile-sub">${isPaid ? `${lLeftVal} left today` : `${lMoUsedVal} / ${lMoLimVal} this month (${lMoLeftVal} left)`}</span>
         </div>
       `;
     }
@@ -807,8 +907,10 @@ document.addEventListener("DOMContentLoaded", () => {
   function updateQuotaAndAuthUI() {
     const q = getCurrentQuotaDisplay();
     const plan = q.plan || { id: "free", name: "Freemium", active: false };
+    const planId = String(plan.id || "free").toLowerCase();
     const rem = q.remaining || {};
-    const lim = q.limits || {};
+    const used = q.used || {};
+    const lim = { ...(PLAN_LIMITS_MAP[planId] || PLAN_LIMITS_MAP.free), ...(q.limits || {}) };
     const quotaText = document.getElementById("quotaSummaryText");
     const navPlanLabel = document.getElementById("navPlanLabel");
     const navAuthLabel = document.getElementById("navAuthLabel");
@@ -817,18 +919,44 @@ document.addEventListener("DOMContentLoaded", () => {
     const planCoinsPill = document.getElementById("planCoinsPill");
 
     if (plan.active) {
-      const msg = `${plan.name} Left: ${rem.quick ?? 0}/${lim.quickPerDay || 5} Quick \u2022 ${rem.deep ?? 0}/${lim.deepPerDay || 3} Full \u2022 ${rem.live ?? 0}/${lim.livePerDay || 1} Live today (${plan.daysRemaining || 30}d left)`;
+      const qLim = Number(lim.quickPerDay || 5);
+      const dLim = Number(lim.deepPerDay || 3);
+      const lLim = Number(lim.livePerDay || 1);
+      const qUsed = Number(used.quickToday ?? Math.max(0, qLim - (rem.quick ?? qLim)));
+      const dUsed = Number(used.deepToday ?? Math.max(0, dLim - (rem.deep ?? dLim)));
+      const lUsed = Number(used.liveToday ?? Math.max(0, lLim - (rem.live ?? lLim)));
+      const qLeft = Number(rem.quick ?? Math.max(0, qLim - qUsed));
+      const dLeft = Number(rem.deep ?? Math.max(0, dLim - dUsed));
+      const lLeft = Number(rem.live ?? Math.max(0, lLim - lUsed));
+      const msg = `${plan.name} Used: ${qUsed}/${qLim} Quick (${qLeft} left) \u2022 ${dUsed}/${dLim} Full (${dLeft} left) \u2022 ${lUsed}/${lLim} Live today (${lLeft} left) \u2022 ${plan.daysRemaining || 30}d validity`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = plan.name.replace(" Plan", "");
       if (planCurTitle) planCurTitle.textContent = `${plan.name} \u2022 Active`;
       if (planCurSub) planCurSub.textContent = msg;
     } else {
-      const msg = `Freemium Left: ${rem.quick ?? 3}/3 Quick \u2022 ${rem.deep ?? 1}/1 Full \u2022 ${rem.liveMonth ?? 5}/5 Live/mo \u2022 ${rem.liveToday ?? 1}/1 today`;
+      const qUsed = Number(used.quickMonth ?? Math.max(0, 3 - (rem.quick ?? 3)));
+      const dUsed = Number(used.deepMonth ?? Math.max(0, 1 - (rem.deep ?? 1)));
+      const lMoUsed = Number(used.liveMonth ?? Math.max(0, 5 - (rem.liveMonth ?? 5)));
+      const lDayUsed = Number(used.liveToday ?? Math.max(0, 1 - (rem.liveToday ?? 1)));
+      const qLeft = Number(rem.quick ?? Math.max(0, 3 - qUsed));
+      const dLeft = Number(rem.deep ?? Math.max(0, 1 - dUsed));
+      const lMoLeft = Number(rem.liveMonth ?? Math.max(0, 5 - lMoUsed));
+      const lDayLeft = Number(rem.liveToday ?? Math.max(0, 1 - lDayUsed));
+      const msg = `Freemium Used: ${qUsed}/3 Quick (${qLeft} left) \u2022 ${dUsed}/1 Full (${dLeft} left) \u2022 ${lMoUsed}/5 Live/mo, ${lDayUsed}/1 today (${Math.min(lDayLeft, lMoLeft)} today left)`;
       if (quotaText) quotaText.textContent = msg;
       if (navPlanLabel) navPlanLabel.textContent = "Plans";
-      if (planCurTitle) planCurTitle.textContent = "Freemium Plan";
+      if (planCurTitle) planCurTitle.textContent = dpgSessionToken ? "Freemium Plan (Signed In)" : "Freemium Plan";
       if (planCurSub) planCurSub.textContent = msg;
     }
+
+    // Highlight currently active plan card inside Audit Quotas & 30-Day Plans modal
+    document.querySelectorAll("[data-plan-card]").forEach((card) => {
+      const cId = card.getAttribute("data-plan-card");
+      const isCurrent = Boolean(plan.active && cId === planId);
+      card.classList.toggle("is-current-plan", isCurrent);
+      const pill = card.querySelector("[data-plan-active]");
+      if (pill) pill.classList.toggle("hidden", !isCurrent);
+    });
 
     const navCoinsPill = document.getElementById("navDpgCoinsPill");
     const navCoinsVal = document.getElementById("navDpgCoinsVal");
@@ -885,6 +1013,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
     if (dpgSessionToken) headers.Authorization = `Bearer ${dpgSessionToken}`;
     const res = await fetch(`/api/dpgnotes/proxy/${subpath.replace(/^\/+/, "")}`, {
+      cache: "no-store",
+      credentials: "same-origin",
       ...options,
       headers
     });
@@ -928,8 +1058,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function refreshDpgAccountAndSync() {
     try {
-      const cfgRes = await fetch("/api/dpgnotes/config");
-      if (cfgRes.ok) dpgConfigCache = await cfgRes.json();
+      const cfgRes = await fetch("/api/dpgnotes/config", { cache: "no-store", credentials: "same-origin" });
+      if (cfgRes.ok) {
+        dpgConfigCache = await cfgRes.json();
+        if (dpgConfigCache.guest_quota) {
+          syncGuestQuotaFromServer(dpgConfigCache.guest_quota);
+        }
+      }
     } catch (_) {}
 
     if (dpgSessionToken) {
@@ -938,6 +1073,7 @@ document.addEventListener("DOMContentLoaded", () => {
         dpgUserProfile = data.user;
         dpgQuotaState = data.quota;
         localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
+        try { if (dpgQuotaState) localStorage.setItem(DPG_QUOTA_KEY, JSON.stringify(dpgQuotaState)); } catch (_) {}
       } else if (status === 401) {
         const expiredUid = dpgUserProfile?.uid ? String(dpgUserProfile.uid) : "";
         dpgSessionToken = "";
@@ -945,6 +1081,7 @@ document.addEventListener("DOMContentLoaded", () => {
         dpgQuotaState = null;
         localStorage.removeItem(DPG_TOKEN_KEY);
         localStorage.removeItem(DPG_USER_KEY);
+        localStorage.removeItem(DPG_QUOTA_KEY);
         if (expiredUid) await AuditHistoryDB.deleteAuditsByOwner(expiredUid);
         resetActiveReportViewIfScopedOut("guest");
       }
@@ -964,6 +1101,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dpgQuotaState = data.quota || null;
     localStorage.setItem(DPG_TOKEN_KEY, dpgSessionToken);
     localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile));
+    try { if (dpgQuotaState) localStorage.setItem(DPG_QUOTA_KEY, JSON.stringify(dpgQuotaState)); } catch (_) {}
     resetActiveReportViewIfScopedOut(getActiveOwnerUid());
     await migrateLocalAuditsToCloud();
     await refreshDpgAccountAndSync();
@@ -979,7 +1117,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const planUpgradeModal = document.getElementById("planUpgradeModal");
 
   const openDpgAuthModal = () => { updateQuotaAndAuthUI(); dpgAuthModal?.classList.remove("hidden"); };
-  const openPlanUpgradeModal = () => { refreshDpgAccountAndSync(); planUpgradeModal?.classList.remove("hidden"); };
+  const openPlanUpgradeModal = () => { updateQuotaAndAuthUI(); refreshDpgAccountAndSync(); planUpgradeModal?.classList.remove("hidden"); };
 
   btnDpgAuth?.addEventListener("click", openDpgAuthModal);
   btnQuotaPlan?.addEventListener("click", openPlanUpgradeModal);
@@ -1134,6 +1272,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dpgQuotaState = null;
     localStorage.removeItem(DPG_TOKEN_KEY);
     localStorage.removeItem(DPG_USER_KEY);
+    localStorage.removeItem(DPG_QUOTA_KEY);
     if (prevUid) {
       await AuditHistoryDB.deleteAuditsByOwner(prevUid);
     }
@@ -1166,6 +1305,7 @@ document.addEventListener("DOMContentLoaded", () => {
           CustomModal.alert("Purchase Notice", data.error || "Unable to complete purchase.");
           return;
         }
+        if (data.quota) applyQuotaResponse(data.quota);
         await refreshDpgAccountAndSync();
         CustomModal.alert("Plan Activated", data.message);
       } finally {
@@ -1300,6 +1440,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const response = await fetch("/analyze", {
         method: "POST",
         headers: analyzeHeaders,
+        cache: "no-store",
+        credentials: "same-origin",
         body: JSON.stringify(payload)
       });
 
@@ -1312,9 +1454,17 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         if (data.error_type === "QuotaExceeded") {
-          if (data.quota) dpgQuotaState = data.quota;
+          if (data.quota) applyQuotaResponse(data.quota);
           updateQuotaAndAuthUI();
           openQuotaExceededModal(data.quota_kind || quotaKind, data.quota || null, data.error);
+          if (window.location.pathname.startsWith("/analyzing/")) {
+            window.history.replaceState({}, "", "/");
+          }
+          return;
+        }
+        if (data.quota_status) {
+          applyQuotaResponse(data.quota_status);
+          updateQuotaAndAuthUI();
         }
         throw new Error(data.error || `HTTP error ${response.status}`);
       }
@@ -1322,7 +1472,7 @@ document.addEventListener("DOMContentLoaded", () => {
       currentAuditData = data;
       currentAuditOwnerUid = getActiveOwnerUid();
       if (data.quota_status) {
-        dpgQuotaState = data.quota_status;
+        applyQuotaResponse(data.quota_status);
       } else {
         recordGuestUsage(quotaKind);
       }
@@ -2766,6 +2916,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const res = await fetch("/api/live-audit/start", {
         method: "POST",
         headers,
+        cache: "no-store",
+        credentials: "same-origin",
         body: JSON.stringify({
           url: targetUrl,
           session_id: currentAuditData.session_id,
@@ -2776,16 +2928,22 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!res.ok) {
         const errBody = await res.json().catch(() => ({}));
         if (errBody.error_type === "QuotaExceeded") {
-          if (errBody.quota) dpgQuotaState = errBody.quota;
+          if (errBody.quota) applyQuotaResponse(errBody.quota);
           updateQuotaAndAuthUI();
+          if (statusBadge) statusBadge.textContent = "Quota Reached";
+          if (notice) {
+            notice.innerHTML = `<span class="dot-indicator red"></span><span>${escapeHtml(errBody.error || "Live Preview quota reached for your active plan.")}</span>`;
+          }
+          if (btn) btn.disabled = false;
           openQuotaExceededModal(errBody.quota_kind || "live", errBody.quota || null, errBody.error);
+          return;
         }
         throw new Error(errBody.error || `Preview request failed with status ${res.status}`);
       }
 
       const startData = await res.json();
       if (startData.quota_status) {
-        dpgQuotaState = startData.quota_status;
+        applyQuotaResponse(startData.quota_status);
       } else {
         recordGuestUsage("live");
       }
@@ -2874,6 +3032,8 @@ document.addEventListener("DOMContentLoaded", () => {
                   if (statusBadge) statusBadge.textContent = "Quota Reached";
                   if (btn) btn.disabled = false;
                   const qErr = await stepRes.json().catch(() => ({}));
+                  if (qErr.quota) applyQuotaResponse(qErr.quota);
+                  updateQuotaAndAuthUI();
                   openQuotaExceededModal("live", qErr.quota || null, qErr.error);
                   return;
                 }
@@ -3611,6 +3771,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }, 2800);
   }
 
+  updateQuotaAndAuthUI();
   loadInitialEnvironment();
   refreshDpgAccountAndSync();
   handleInitialRoute();

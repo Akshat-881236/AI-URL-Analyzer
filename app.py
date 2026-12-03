@@ -107,6 +107,9 @@ def create_app(config_class=None):
             "img-src 'self' data: https:; "
             "connect-src 'self';"
         )
+        if request.path.startswith("/api/dpgnotes/") or request.path.startswith("/api/live-audit/") or request.path == "/analyze":
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
         return response
 
     def _wants_json_error() -> bool:
@@ -421,6 +424,8 @@ def create_app(config_class=None):
         Validates URL, fetches HTML securely, extracts SEO metrics, runs static source
         code analysis, structured data validation, unified 9-category scoring, and Gemini AI.
         """
+        quota_info = None
+        guest_consumed = False
         try:
             data = request.get_json(silent=True) or {}
             target_url = data.get("url", "").strip()
@@ -590,25 +595,41 @@ def create_app(config_class=None):
 
         except InvalidContentTypeError as err:
             logger.warning(f"Invalid content type: {err}")
-            return jsonify({"error": str(err), "error_type": "InvalidContentTypeError"}), 415
+            err_body = {"error": str(err), "error_type": "InvalidContentTypeError"}
+            if quota_info:
+                err_body["quota_status"] = quota_info
+            return _respond_with_quota_cookie(err_body, guest_consumed, quota_info, status_code=415)
 
         except ResponseSizeLimitError as err:
             logger.warning(f"Response size exceeded: {err}")
-            return jsonify({"error": str(err), "error_type": "ResponseSizeLimitError"}), 413
+            err_body = {"error": str(err), "error_type": "ResponseSizeLimitError"}
+            if quota_info:
+                err_body["quota_status"] = quota_info
+            return _respond_with_quota_cookie(err_body, guest_consumed, quota_info, status_code=413)
 
         except FetchError as err:
             logger.warning(f"Fetch failure: {err}")
-            return jsonify({"error": str(err), "error_type": "FetchError"}), 502
+            err_body = {"error": str(err), "error_type": "FetchError"}
+            if quota_info:
+                err_body["quota_status"] = quota_info
+            return _respond_with_quota_cookie(err_body, guest_consumed, quota_info, status_code=502)
 
         except Exception as err:
             logger.error(f"Unexpected error during analysis: {err}", exc_info=True)
-            return jsonify({
+            err_body = {
                 "error": "Failed to analyze website due to an unexpected system error.",
                 "error_type": "GeneralError"
-            }), 500
+            }
+            if quota_info:
+                err_body["quota_status"] = quota_info
+            return _respond_with_quota_cookie(err_body, guest_consumed, quota_info, status_code=500)
 
         finally:
             pass
+
+    def _get_guest_visitor_key() -> str:
+        xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return f"ip:{xff or request.remote_addr or 'unknown'}"
 
     def _enforce_action_quota(quota_kind: str, req_data: dict):
         """Returns (error_response_tuple_or_None, quota_info, guest_consumed)."""
@@ -625,29 +646,36 @@ def create_app(config_class=None):
                 cookie_state=cookie_state,
             )
             if q_status >= 400 or not q_body.get("allowed"):
-                return (
-                    jsonify({
-                        "error": q_body.get("error") or "Daily or monthly quota limit reached for your active plan.",
-                        "error_type": "QuotaExceeded",
-                        "quota_kind": quota_kind,
-                        "quota": q_body.get("quota"),
-                    }),
-                    403,
-                ), None, False
+                q_snap_err = q_body.get("quota")
+                err_payload = {
+                    "error": q_body.get("error") or "Daily or monthly quota limit reached for your active plan.",
+                    "error_type": "QuotaExceeded",
+                    "quota_kind": quota_kind,
+                    "quota": q_snap_err,
+                }
+                if isinstance(q_snap_err, dict) and q_snap_err.get("uid"):
+                    return _respond_with_quota_cookie(err_payload, False, q_snap_err, status_code=403), None, False
+                return (jsonify(err_payload), 403), None, False
             return None, q_body.get("quota"), False
 
-        visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+        visitor_key = _get_guest_visitor_key()
         q_ok, q_reason, q_snap = check_guest_quota(visitor_key, quota_kind, consume=True, cookie_state=cookie_state)
         if not q_ok:
             return (
-                jsonify({
-                    "error": q_reason,
-                    "error_type": "QuotaExceeded",
-                    "quota_kind": quota_kind,
-                    "quota": q_snap,
-                }),
-                403,
-            ), None, False
+                _respond_with_quota_cookie(
+                    {
+                        "error": q_reason,
+                        "error_type": "QuotaExceeded",
+                        "quota_kind": quota_kind,
+                        "quota": q_snap,
+                    },
+                    True,
+                    q_snap,
+                    status_code=403,
+                ),
+                None,
+                False,
+            )
         return None, q_snap, True
 
     def _merge_quota_cookie_state(quota_info: dict, is_guest: bool) -> dict:
@@ -940,7 +968,7 @@ def create_app(config_class=None):
     @app.route("/api/dpgnotes/config", methods=["GET"])
     def dpgnotes_config():
         """Returns plan catalog, DPGNotes integration URLs, and current guest quota snapshot."""
-        visitor_key = f"ip:{request.remote_addr or 'unknown'}"
+        visitor_key = _get_guest_visitor_key()
         cookie_state = decode_quota_cookie(request.cookies.get("aiua_quota_v1"))
         _, _, guest_quota = check_guest_quota(visitor_key, "peek_none", consume=False, cookie_state=cookie_state)
         return jsonify({
@@ -976,8 +1004,11 @@ def create_app(config_class=None):
             cookie_state=cookie_state,
         )
         quota_obj = body.get("quota") if isinstance(body, dict) else None
-        if isinstance(quota_obj, dict) and quota_obj.get("uid"):
-            return _respond_with_quota_cookie(body, False, quota_obj, status_code=status_code)
+        if isinstance(quota_obj, dict):
+            if not quota_obj.get("uid") and isinstance(body.get("user"), dict) and body["user"].get("uid"):
+                quota_obj = {**quota_obj, "uid": body["user"]["uid"]}
+            if quota_obj.get("uid"):
+                return _respond_with_quota_cookie(body, False, quota_obj, status_code=status_code)
         return jsonify(body), status_code
 
     return app

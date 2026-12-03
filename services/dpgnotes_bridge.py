@@ -143,11 +143,21 @@ def _compute_quota_dict(
     cookie_state: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     day_key, month_key = _ist_keys()
-    ua_doc = ua_doc or _AUTH_USAGE_FALLBACK.get(uid, {})
+    fallback_doc = _AUTH_USAGE_FALLBACK.get(uid, {})
+    if ua_doc and isinstance(ua_doc, dict) and isinstance(ua_doc.get("activePlan"), dict):
+        fallback_doc.setdefault("activePlan", ua_doc.get("activePlan"))
+        if ua_doc.get("activePlan"):
+            _AUTH_USAGE_FALLBACK.setdefault(uid, {"usageDaily": {}, "usageMonthly": {}})["activePlan"] = ua_doc.get("activePlan")
+    ua_doc = ua_doc or fallback_doc
     ap = ua_doc.get("activePlan") if isinstance(ua_doc.get("activePlan"), dict) else {}
+    if not ap and isinstance(fallback_doc.get("activePlan"), dict):
+        ap = fallback_doc.get("activePlan")
     now_ms = int(time.time() * 1000)
-    plan_id = ap.get("planId", "free")
-    expires_at = int(ap.get("expiresAt") or 0)
+    plan_id = str(ap.get("planId") or "free").lower().strip()
+    try:
+        expires_at = int(float(ap.get("expiresAt") or 0))
+    except (TypeError, ValueError):
+        expires_at = 0
 
     usage_daily = (ua_doc.get("usageDaily") or {}).get(day_key, {})
     usage_monthly = (ua_doc.get("usageMonthly") or {}).get(month_key, {})
@@ -824,19 +834,27 @@ def _handle_local_fallback(
         snap = _compute_quota_dict(uid, ua_doc, cookie_state=cookie_state)
         if snap["remaining"].get(kind, 0) <= 0:
             p_name = snap["plan"]["name"]
-            if snap["plan"].get("id") == "free":
+            p_id = snap["plan"].get("id", "free")
+            if p_id == "free":
                 if kind == "quick":
-                    err_msg = "Monthly Freemium limit reached (3 Quick Checks/month). Upgrade to Go, Pro, or Plus for daily allowances."
+                    err_msg = "Monthly Freemium limit reached (3/3 Quick Checks used this month). Upgrade to Go, Pro, or Plus for daily allowances."
                 elif kind == "deep":
-                    err_msg = "Monthly Freemium limit reached (1 Full Site Review/month). Upgrade to Go, Pro, or Plus for daily reviews."
+                    err_msg = "Monthly Freemium limit reached (1/1 Full Site Review used this month). Upgrade to Go, Pro, or Plus for daily reviews."
                 else:
                     err_msg = (
-                        "Daily Live Preview limit reached (1 Live Preview/day on Freemium; cap 5/month)."
+                        f"Daily Live Preview limit reached (1/1 used today on Freemium; {snap['used'].get('liveMonth', 1)}/5 used this month)."
                         if snap["remaining"].get("liveToday", 0) <= 0
-                        else "Monthly Live Preview limit reached (5 Live Previews/month on Freemium)."
+                        else "Monthly Live Preview limit reached (5/5 Live Previews used this month on Freemium)."
                     )
             else:
-                err_msg = f"Daily {kind.title()} limit reached on {p_name}. Upgrade or wait until midnight IST."
+                kind_labels = {
+                    "quick": ("Quick Checks", snap["used"].get("quickToday", 0), snap["limits"].get("quickPerDay", 0)),
+                    "deep": ("Full Site Reviews", snap["used"].get("deepToday", 0), snap["limits"].get("deepPerDay", 0)),
+                    "live": ("Live Previews", snap["used"].get("liveToday", 0), snap["limits"].get("livePerDay", 0)),
+                }
+                k_label, k_used, k_lim = kind_labels[kind]
+                tail = "Daily limits reset automatically at midnight IST." if p_id == "plus" else "Upgrade your plan or wait until midnight IST."
+                err_msg = f"Daily {k_label} limit reached on {p_name} ({k_used}/{k_lim} used today). {tail}"
             return 403, {"success": False, "allowed": False, "error": err_msg, "quota": snap}
 
         if consume:
