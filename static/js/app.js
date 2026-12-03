@@ -2932,7 +2932,12 @@ document.addEventListener("DOMContentLoaded", () => {
           updateQuotaAndAuthUI();
           if (statusBadge) statusBadge.textContent = "Quota Reached";
           if (notice) {
-            notice.innerHTML = `<span class="dot-indicator red"></span><span>${escapeHtml(errBody.error || "Live Preview quota reached for your active plan.")}</span>`;
+            notice.textContent = "";
+            const dot = document.createElement("span");
+            dot.className = "dot-indicator red";
+            const msgSpan = document.createElement("span");
+            msgSpan.textContent = errBody.error || "Live Preview quota reached for your active plan.";
+            notice.append(dot, msgSpan);
           }
           if (btn) btn.disabled = false;
           openQuotaExceededModal(errBody.quota_kind || "live", errBody.quota || null, errBody.error);
