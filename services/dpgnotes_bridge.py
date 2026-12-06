@@ -667,6 +667,7 @@ def _handle_local_fallback(
             uid=uid,
             email=email,
             fb_id_token=id_token,
+            fb_refresh_token=str(payload.get("refreshToken") or sso_hint.get("refreshToken") or ""),
             hint=sso_hint,
             cookie_state=cookie_state,
         )
@@ -966,11 +967,16 @@ def _handle_local_fallback(
             "message": f"Manual payment request recorded for {plan['name']} (Rs {plan['priceInr']}). Our admin team will verify your UTR ({utr}) shortly.",
         }
 
-    # G. DPGCoins Purchase requires atomic server transaction
-    if clean_path == "api/url-analyzer/plans/purchase-coins" and method == "POST":
+    # G. DPGCoins Purchase requires atomic server transaction or explicit POST
+    if clean_path == "api/url-analyzer/plans/purchase-coins":
+        if method != "POST":
+            return 405, {
+                "success": False,
+                "error": "Use POST with an authenticated DPGNotes session to purchase a plan with DPGCoins.",
+            }
         return 503, {
             "success": False,
-            "error": "DPGCoins wallet deduction requires the primary DPGNotes server when online. Please try again shortly once Render completes deployment, or use Manual UPI.",
+            "error": "DPGCoins wallet deduction is temporarily unavailable while the DPGNotes transaction service restarts. Please retry in a few seconds.",
         }
 
     return None
@@ -999,18 +1005,33 @@ def proxy_dpgnotes_request(
     bearer = auth_header[7:].strip() if (auth_header and auth_header.startswith("Bearer ")) else ""
     is_bridge_tok = bearer.startswith("ua2.")
 
-    # If caller holds a ua2.* bridge token: use Firebase idToken when forwarding coin purchase to Render,
+    # If caller holds a ua2.* bridge token: use refreshed Firebase idToken when forwarding coin purchase to Render,
     # and handle all other /api/url-analyzer/* routes locally with Firebase Auth + Firestore REST.
     if is_bridge_tok and clean_path.startswith("api/url-analyzer/"):
         if clean_path == "api/url-analyzer/plans/purchase-coins":
+            if method.upper() != "POST":
+                return 405, {
+                    "success": False,
+                    "error": "Use POST with an authenticated DPGNotes session to purchase a plan with DPGCoins.",
+                }
             sess = verify_bridge_session_token(bearer)
-            if sess and sess.get("fb_id_token"):
-                fb_tok = _refresh_fb_id_token(sess)
-                headers["Authorization"] = f"Bearer {fb_tok}"
+            if not sess:
+                return 401, {"success": False, "error": "Invalid or expired DPGNotes session. Please sign in again."}
+            fb_tok = _refresh_fb_id_token(sess)
+            if not fb_tok:
+                return 401, {"success": False, "error": "Please sign out and sign in again with DPGNotes to authorize coin transfers."}
+            headers["Authorization"] = f"Bearer {fb_tok}"
         else:
             fallback = _handle_local_fallback(method.upper(), clean_path, payload, auth_header, query_params, cookie_state=cookie_state)
             if fallback is not None:
                 return fallback
+
+    req_timeout = max(timeout, 35) if clean_path in (
+        "api/url-analyzer/plans/purchase-coins",
+        "api/url-analyzer/plans/request-manual",
+        "api/url-analyzer/auth/login",
+        "api/url-analyzer/auth/sso-exchange",
+    ) else timeout
 
     try:
         resp = requests.request(
@@ -1019,12 +1040,18 @@ def proxy_dpgnotes_request(
             json=payload if method.upper() in ("POST", "PUT", "PATCH") else None,
             params=query_params,
             headers=headers,
-            timeout=timeout,
+            timeout=req_timeout,
         )
         try:
             body = resp.json()
         except ValueError:
             body = {"success": False, "error": resp.text[:300] or "Unexpected response from DPGNotes server."}
+
+        if resp.status_code == 401 and is_bridge_tok and clean_path == "api/url-analyzer/plans/purchase-coins":
+            return 401, {
+                "success": False,
+                "error": "Your quick DPGNotes sign-in token expired. Please click Sign Out and Sign In again to complete the DPGCoins upgrade.",
+            }
 
         # Fallback cleanly if Render has not yet deployed the route (404) or hits 5xx
         if (resp.status_code == 404 or resp.status_code >= 500) and clean_path.startswith("api/url-analyzer/"):

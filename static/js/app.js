@@ -1158,12 +1158,14 @@ document.addEventListener("DOMContentLoaded", () => {
       method: "POST",
       body: JSON.stringify({
         idToken: event.data.idToken,
+        refreshToken: event.data.refreshToken || "",
         ssoHint: {
           uid: event.data.uid || "",
           email: event.data.email || "",
           name: event.data.name || "",
           studentId: event.data.studentId || "",
-          dpgCoins: event.data.dpgCoins ?? 0
+          dpgCoins: event.data.dpgCoins ?? 0,
+          refreshToken: event.data.refreshToken || ""
         }
       })
     });
@@ -1297,15 +1299,24 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!ok) return;
       btn.disabled = true;
       try {
-        const { ok: pOk, data } = await dpgProxyFetch("api/url-analyzer/plans/purchase-coins", {
+        const { ok: pOk, status: pStatus, data } = await dpgProxyFetch("api/url-analyzer/plans/purchase-coins", {
           method: "POST",
           body: JSON.stringify({ planId })
         });
         if (!pOk || !data.success) {
+          if (pStatus === 401) {
+            planUpgradeModal?.classList.add("hidden");
+            openDpgAuthModal();
+          }
           CustomModal.alert("Purchase Notice", data.error || "Unable to complete purchase.");
           return;
         }
+        if (typeof data.newCoinsBalance === "number" && dpgUserProfile) {
+          dpgUserProfile.dpgCoins = data.newCoinsBalance;
+          try { localStorage.setItem(DPG_USER_KEY, JSON.stringify(dpgUserProfile)); } catch (_) {}
+        }
         if (data.quota) applyQuotaResponse(data.quota);
+        updateQuotaAndAuthUI();
         await refreshDpgAccountAndSync();
         CustomModal.alert("Plan Activated", data.message);
       } finally {

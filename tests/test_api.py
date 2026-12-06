@@ -912,4 +912,46 @@ def test_gsc_html_verification_route(client):
     assert missing.status_code == 404
 
 
+@patch("services.dpgnotes_bridge.requests.request")
+def test_dpgcoins_plan_purchase_proxy_and_method_guard(mock_req, client):
+    """Verify GET returns 405 cleanly and POST forwards refreshed Firebase token to DPGNotes purchase-coins."""
+    from services.dpgnotes_bridge import issue_bridge_session_token
+
+    tok = issue_bridge_session_token({
+        "uid": "uid_coins_buyer",
+        "email": "buyer@dpgnotes.web.app",
+        "name": "Buyer",
+        "fb_id_token": "fb_tok_valid",
+    })
+
+    get_res = client.get(
+        "/api/dpgnotes/proxy/api/url-analyzer/plans/purchase-coins",
+        headers={"Authorization": f"Bearer {tok}"},
+    )
+    assert get_res.status_code == 405
+    assert "POST" in get_res.get_json()["error"]
+
+    mock_req.return_value = type("Resp", (), {
+        "status_code": 200,
+        "text": "{}",
+        "json": lambda self: {
+            "success": True,
+            "message": "Go Plan activated immediately for 30 days using 79,200 DPGCoins.",
+            "newCoinsBalance": 120800,
+            "quota": {"plan": {"id": "go", "name": "Go Plan", "active": True, "daysRemaining": 30}},
+        },
+    })()
+
+    with patch("services.dpgnotes_bridge._refresh_fb_id_token", return_value="fresh_fb_id_tok"):
+        post_res = client.post(
+            "/api/dpgnotes/proxy/api/url-analyzer/plans/purchase-coins",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={"planId": "go"},
+        )
+        assert post_res.status_code == 200
+        body = post_res.get_json()
+        assert body["success"] is True
+        assert body["newCoinsBalance"] == 120800
+        assert mock_req.call_args.kwargs["headers"]["Authorization"] == "Bearer fresh_fb_id_tok"
+        assert mock_req.call_args.kwargs["timeout"] >= 35
 
