@@ -992,6 +992,7 @@ def create_app(config_class=None):
         return jsonify({
             "dpgnotes_api_base": DPGNOTES_API_BASE,
             "dpgnotes_web_base": DPGNOTES_WEB_BASE,
+            "anh_dashboard_url": os.getenv("ANH_DASHBOARD_URL", "https://anh-dashboard-881238.web.app").rstrip("/"),
             "plans": PLAN_CATALOG,
             "guest_quota": guest_quota,
             "manual_payment": {

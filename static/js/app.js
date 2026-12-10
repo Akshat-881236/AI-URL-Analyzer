@@ -602,6 +602,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let dpgConfigCache = {
     dpgnotes_web_base: "https://dpgnotes.web.app",
+    anh_dashboard_url: "https://anh-dashboard-881238.web.app",
     manual_payment: { phone: "9953854901", upi_id: "9953854901@ybl", coins_per_inr: 800 }
   };
   const PLAN_LIMITS_MAP = {
@@ -1176,7 +1177,26 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Direct DPGNotes Email/ID + Password Sign-In
+  // Direct DPGNotes Email/ID + Password Sign-In (with DPGNotes 2FA + ANH Dashboard 2FA Site)
+  let pendingUa2faState = null;
+  let pendingUa2faTimer = null;
+
+  function resetUa2faView() {
+    if (pendingUa2faTimer) {
+      clearInterval(pendingUa2faTimer);
+      pendingUa2faTimer = null;
+    }
+    pendingUa2faState = null;
+    document.getElementById("dpgLogin2faForm")?.classList.add("hidden");
+    document.getElementById("dpgLoginForm")?.classList.remove("hidden");
+    const otpEl = document.getElementById("dpg2faOtpInput");
+    if (otpEl) otpEl.value = "";
+    const stEl = document.getElementById("dpg2faStatus");
+    if (stEl) { stEl.classList.add("hidden"); stEl.textContent = ""; }
+  }
+
+  document.getElementById("btnBackToDpgLoginFrom2fa")?.addEventListener("click", resetUa2faView);
+
   document.getElementById("dpgLoginForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const errEl = document.getElementById("dpgLoginError");
@@ -1197,10 +1217,131 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         return;
       }
+      if (data.requires2fa) {
+        pendingUa2faState = {
+          twoFactorToken: data.twoFactorToken,
+          uid: data.uid,
+          email: data.email,
+          challengeId: data.challengeId,
+          challengeSecret: data.challengeSecret
+        };
+        document.getElementById("dpgLoginForm")?.classList.add("hidden");
+        document.getElementById("dpgLogin2faForm")?.classList.remove("hidden");
+        const emLbl = document.getElementById("dpg2faEmailLabel");
+        if (emLbl) emLbl.textContent = data.email || "your DPGNotes account";
+        const stEl = document.getElementById("dpg2faStatus");
+        if (stEl) {
+          stEl.className = "auth-error-msg success";
+          stEl.textContent = data.message || "Enter the 6-digit Email OTP or approve via ANH Dashboard.";
+          stEl.classList.remove("hidden");
+        }
+        return;
+      }
       await completeDpgLoginSuccess(data);
     } finally {
       if (submitBtn) submitBtn.disabled = false;
     }
+  });
+
+  document.getElementById("dpgLogin2faForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!pendingUa2faState) return;
+    const otp = document.getElementById("dpg2faOtpInput")?.value.trim() || "";
+    const stEl = document.getElementById("dpg2faStatus");
+    const btn = document.getElementById("btnDpg2faVerifySubmit");
+    if (!otp || otp.length !== 6) {
+      if (stEl) {
+        stEl.className = "auth-error-msg";
+        stEl.textContent = "Please enter the 6-digit verification code.";
+        stEl.classList.remove("hidden");
+      }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const { ok, data } = await dpgProxyFetch("api/url-analyzer/auth/verify-2fa", {
+        method: "POST",
+        body: JSON.stringify({
+          twoFactorToken: pendingUa2faState.twoFactorToken,
+          otp,
+          mode: "otp"
+        })
+      });
+      if (!ok || !data.success) {
+        if (stEl) {
+          stEl.className = "auth-error-msg";
+          stEl.textContent = data.error || "Invalid or expired OTP.";
+          stEl.classList.remove("hidden");
+        }
+        return;
+      }
+      resetUa2faView();
+      await completeDpgLoginSuccess(data);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById("btnDpg2faResend")?.addEventListener("click", async () => {
+    if (!pendingUa2faState) return;
+    const stEl = document.getElementById("dpg2faStatus");
+    const { ok, data } = await dpgProxyFetch("api/url-analyzer/auth/resend-2fa", {
+      method: "POST",
+      body: JSON.stringify({ twoFactorToken: pendingUa2faState.twoFactorToken })
+    });
+    if (stEl) {
+      stEl.className = ok && data.success ? "auth-error-msg success" : "auth-error-msg";
+      stEl.textContent = (ok && data.success) ? (data.message || "Verification code resent.") : (data.error || "Could not resend OTP.");
+      stEl.classList.remove("hidden");
+    }
+  });
+
+  document.getElementById("btnUaAnh2faVerify")?.addEventListener("click", () => {
+    if (!pendingUa2faState) return;
+    const stEl = document.getElementById("dpg2faStatus");
+    const anhBase = (dpgConfigCache.anh_dashboard_url || "https://anh-dashboard-881238.web.app").replace(/\/+$/, "");
+    const verifyUrl = `${anhBase}/?mode=2fa-verify&challengeId=${encodeURIComponent(pendingUa2faState.challengeId)}&challengeSecret=${encodeURIComponent(pendingUa2faState.challengeSecret)}&email=${encodeURIComponent(pendingUa2faState.email)}&dpgUid=${encodeURIComponent(pendingUa2faState.uid)}&app=${encodeURIComponent("AI URL Analyzer")}&origin=${encodeURIComponent(window.location.origin)}`;
+    const popup = window.open(verifyUrl, "anh_2fa_verify", "width=520,height=680,menubar=no,toolbar=no");
+    if (stEl) {
+      stEl.className = "auth-error-msg success";
+      stEl.textContent = popup
+        ? "Waiting for approval in ANH Dashboard 2FA window..."
+        : "Popup blocked! Allow popups or open ANH Dashboard -> 2FA Verification tab.";
+      stEl.classList.remove("hidden");
+    }
+    const activeState = pendingUa2faState;
+    const checkChallengeApproval = async () => {
+      if (!pendingUa2faState || pendingUa2faState.challengeId !== activeState.challengeId) return;
+      const { ok, status, data } = await dpgProxyFetch("api/url-analyzer/auth/verify-2fa", {
+        method: "POST",
+        body: JSON.stringify({
+          twoFactorToken: activeState.twoFactorToken,
+          challengeId: activeState.challengeId,
+          challengeSecret: activeState.challengeSecret,
+          mode: "challenge"
+        })
+      });
+      if (ok && data.success) {
+        resetUa2faView();
+        await completeDpgLoginSuccess(data);
+      } else if (status === 403 || status === 410 || data.denied) {
+        if (pendingUa2faTimer) { clearInterval(pendingUa2faTimer); pendingUa2faTimer = null; }
+        if (stEl) {
+          stEl.className = "auth-error-msg";
+          stEl.textContent = data.error || "Sign-in request was denied or expired.";
+          stEl.classList.remove("hidden");
+        }
+      }
+    };
+    const onAnhDecision = async (event) => {
+      if (!event.data || event.data.type !== "ANH_2FA_DECISION") return;
+      if (event.data.challengeId !== activeState.challengeId || event.data.challengeSecret !== activeState.challengeSecret) return;
+      window.removeEventListener("message", onAnhDecision);
+      await checkChallengeApproval();
+    };
+    window.addEventListener("message", onAnhDecision);
+    if (pendingUa2faTimer) clearInterval(pendingUa2faTimer);
+    pendingUa2faTimer = setInterval(checkChallengeApproval, 2500);
   });
 
   // Forgot Password + DPGNotes Email OTP Flow

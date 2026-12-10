@@ -104,6 +104,35 @@ def _b64u_decode(val: str) -> bytes:
     return base64.urlsafe_b64decode(val + pad)
 
 
+def issue_2fa_pending_token(payload: Dict[str, Any]) -> str:
+    body = dict(payload)
+    body["scope"] = "ua-2fa-pending"
+    body["iat"] = int(time.time())
+    body["exp"] = int(time.time()) + 600
+    raw = _b64u_encode(json.dumps(body, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(_bridge_signing_secret().encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"ua2fa.{raw}.{sig}"
+
+
+def verify_2fa_pending_token(token: str) -> Optional[Dict[str, Any]]:
+    if not token or not token.startswith("ua2fa."):
+        return None
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    _, raw, sig = parts
+    expected = hmac.new(_bridge_signing_secret().encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, sig):
+        return None
+    try:
+        data = json.loads(_b64u_decode(raw).decode("utf-8"))
+        if data.get("scope") != "ua-2fa-pending" or int(data.get("exp", 0)) < int(time.time()):
+            return None
+        return data
+    except Exception:
+        return None
+
+
 def issue_bridge_session_token(payload: Dict[str, Any]) -> str:
     body = dict(payload)
     body.setdefault("iat", int(time.time()))
@@ -624,11 +653,71 @@ def _handle_local_fallback(
 
         fb_data = fb_res.json()
         uid = fb_data["localId"]
+        resolved_email = fb_data.get("email", email)
+        fb_id_tok = fb_data.get("idToken", "")
+        fb_ref_tok = fb_data.get("refreshToken", "")
+        _, u_doc = _fs_get_doc(f"users/{uid}", fb_id_tok)
+        two_fa_enabled = (u_doc or {}).get("twoFactorEnabled") is not False
+        if two_fa_enabled:
+            import secrets as _secrets
+            now_ms = int(time.time() * 1000)
+            challenge_id = f"anh2fa_{hex(int(time.time()))[2:]}_{_secrets.token_hex(4)}"
+            challenge_secret = _secrets.token_hex(16)
+            try:
+                requests.patch(
+                    f"{FIRESTORE_DOC_BASE}/anh_2fa_challenges/{urllib.parse.quote(challenge_id)}",
+                    json={
+                        "fields": {
+                            "challengeId": _to_fs_value(challenge_id),
+                            "challengeSecret": _to_fs_value(challenge_secret),
+                            "dpgUid": _to_fs_value(uid),
+                            "email": _to_fs_value(resolved_email.lower()),
+                            "appName": _to_fs_value("AI URL Analyzer"),
+                            "deviceInfo": _to_fs_value("AI URL Analyzer Web"),
+                            "status": _to_fs_value("pending"),
+                            "createdAt": _to_fs_value(now_ms),
+                            "expiresAt": _to_fs_value(now_ms + 300000),
+                        }
+                    },
+                    headers={"Authorization": f"Bearer {fb_id_tok}"},
+                    timeout=8,
+                )
+            except Exception:
+                pass
+            try:
+                requests.post(
+                    f"{DPGNOTES_API_BASE}/api/auth/send-otp",
+                    json={"email": resolved_email.lower(), "purpose": "2fa"},
+                    timeout=8,
+                )
+            except Exception:
+                pass
+            two_fa_token = issue_2fa_pending_token({
+                "uid": uid,
+                "email": resolved_email.lower(),
+                "name": fb_data.get("displayName", ""),
+                "fb_id_token": fb_id_tok,
+                "fb_refresh_token": fb_ref_tok,
+                "challengeId": challenge_id,
+                "challengeSecret": challenge_secret,
+            })
+            return 200, {
+                "success": True,
+                "requires2fa": True,
+                "uid": uid,
+                "email": resolved_email.lower(),
+                "challengeId": challenge_id,
+                "challengeSecret": challenge_secret,
+                "twoFactorToken": two_fa_token,
+                "twoFactorMethods": ["email_otp", "anh_dashboard"],
+                "message": "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP or verify via ANH Dashboard.",
+            }
+
         user_obj, quota_obj, audits, token = _build_profile_from_auth_and_fs(
             uid=uid,
-            email=fb_data.get("email", email),
-            fb_id_token=fb_data.get("idToken", ""),
-            fb_refresh_token=fb_data.get("refreshToken", ""),
+            email=resolved_email,
+            fb_id_token=fb_id_tok,
+            fb_refresh_token=fb_ref_tok,
             hint={"name": fb_data.get("displayName", "")},
             cookie_state=cookie_state,
         )
@@ -641,6 +730,99 @@ def _handle_local_fallback(
             "plansCatalog": PLAN_CATALOG,
             "audits": audits,
         }
+
+    # A2. Complete 2FA Verification (Email OTP OR ANH Dashboard Approval)
+    if clean_path == "api/url-analyzer/auth/verify-2fa" and method == "POST":
+        pending = verify_2fa_pending_token(str(payload.get("twoFactorToken") or "").strip())
+        if not pending:
+            return 401, {"success": False, "error": "2FA session expired. Please sign in again."}
+        uid = pending.get("uid", "")
+        email = pending.get("email", "")
+        fb_tok = _refresh_fb_id_token(pending)
+        otp = str(payload.get("otp") or "").strip()
+        challenge_id = str(payload.get("challengeId") or "").strip()
+        challenge_secret = str(payload.get("challengeSecret") or "").strip()
+        mode = str(payload.get("mode") or ("otp" if otp else "challenge")).strip()
+
+        verified = False
+        if mode == "otp" and otp:
+            try:
+                v_resp = requests.post(
+                    f"{DPGNOTES_API_BASE}/api/auth/verify-otp",
+                    json={"email": email, "otp": otp, "purpose": "2fa"},
+                    timeout=10,
+                )
+                v_data = v_resp.json() if v_resp.text else {}
+                if not v_resp.ok or not v_data.get("success"):
+                    return 400, {"success": False, "error": v_data.get("error") or "Invalid or expired verification code."}
+                verified = True
+            except Exception:
+                return 503, {"success": False, "error": "Email OTP service is temporarily unavailable. Try verifying via ANH Dashboard."}
+        elif challenge_id and challenge_secret:
+            if pending.get("challengeId") and pending["challengeId"] != challenge_id:
+                return 403, {"success": False, "error": "Challenge ID mismatch."}
+            st_code, ch_doc = _fs_get_doc(f"anh_2fa_challenges/{urllib.parse.quote(challenge_id)}", fb_tok)
+            if st_code != 200 or not ch_doc:
+                try:
+                    sr = requests.get(
+                        f"{DPGNOTES_API_BASE}/api/auth/2fa/challenge-status",
+                        params={"challengeId": challenge_id, "challengeSecret": challenge_secret},
+                        timeout=8,
+                    )
+                    if sr.ok:
+                        ch_doc = sr.json()
+                except Exception:
+                    ch_doc = None
+            if not ch_doc or ch_doc.get("challengeSecret", challenge_secret) != challenge_secret:
+                return 403, {"success": False, "error": "Invalid ANH Dashboard verification challenge."}
+            status_val = ch_doc.get("status", "pending")
+            if status_val == "denied":
+                return 403, {"success": False, "denied": True, "error": "Sign-in request was denied on ANH Dashboard."}
+            if status_val == "expired" or (ch_doc.get("expiresAt") and int(time.time() * 1000) > int(ch_doc["expiresAt"])):
+                return 410, {"success": False, "error": "2FA challenge expired. Please try again."}
+            if status_val != "approved":
+                return 202, {"success": False, "pending": True, "status": status_val, "message": "Waiting for approval on ANH Dashboard..."}
+            verified = True
+        else:
+            return 400, {"success": False, "error": "Enter the 6-digit Email OTP or verify via ANH Dashboard."}
+
+        if not verified:
+            return 401, {"success": False, "error": "2FA verification failed."}
+
+        user_obj, quota_obj, audits, token = _build_profile_from_auth_and_fs(
+            uid=uid,
+            email=email,
+            fb_id_token=fb_tok,
+            fb_refresh_token=pending.get("fb_refresh_token", ""),
+            hint={"name": pending.get("name", "")},
+            cookie_state=cookie_state,
+        )
+        return 200, {
+            "success": True,
+            "accountCreated": False,
+            "token": token,
+            "user": user_obj,
+            "quota": quota_obj,
+            "plansCatalog": PLAN_CATALOG,
+            "audits": audits,
+        }
+
+    if clean_path == "api/url-analyzer/auth/resend-2fa" and method == "POST":
+        pending = verify_2fa_pending_token(str(payload.get("twoFactorToken") or "").strip())
+        if not pending:
+            return 401, {"success": False, "error": "2FA session expired. Please sign in again."}
+        try:
+            r = requests.post(
+                f"{DPGNOTES_API_BASE}/api/auth/send-otp",
+                json={"email": pending.get("email", ""), "purpose": "2fa"},
+                timeout=10,
+            )
+            jd = r.json() if r.text else {}
+            if r.ok and jd.get("success"):
+                return 200, {"success": True, "message": f"Verification code resent to {pending.get('email', '')}."}
+            return r.status_code, {"success": False, "error": jd.get("error") or "Failed to resend OTP."}
+        except Exception:
+            return 503, {"success": False, "error": "Could not reach OTP service."}
 
     # B. SSO Popup Firebase idToken Exchange fallback via Identity Toolkit accounts:lookup
     if clean_path == "api/url-analyzer/auth/sso-exchange" and method == "POST":
@@ -1030,6 +1212,7 @@ def proxy_dpgnotes_request(
         "api/url-analyzer/plans/purchase-coins",
         "api/url-analyzer/plans/request-manual",
         "api/url-analyzer/auth/login",
+        "api/url-analyzer/auth/verify-2fa",
         "api/url-analyzer/auth/sso-exchange",
     ) else timeout
 

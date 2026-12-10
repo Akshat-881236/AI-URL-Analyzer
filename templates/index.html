@@ -1311,6 +1311,28 @@
             </div>
           </form>
 
+          <form id="dpgLogin2faForm" class="auth-form hidden">
+            <div class="auth-step-note">
+              Two-Factor Verification required for <strong id="dpg2faEmailLabel">your DPGNotes account</strong>. Enter the 6-digit Email OTP or verify via ANH Dashboard.
+            </div>
+            <label class="auth-label" for="dpg2faOtpInput">6-Digit Email OTP</label>
+            <input type="text" id="dpg2faOtpInput" class="auth-input" maxlength="6" placeholder="123456" autocomplete="one-time-code">
+
+            <div class="auth-error-msg hidden" id="dpg2faStatus"></div>
+
+            <div class="auth-form-actions">
+              <button type="button" class="btn-text-link" id="btnDpg2faResend">Resend OTP</button>
+              <button type="submit" class="btn btn-primary btn-sm" id="btnDpg2faVerifySubmit">Verify OTP &amp; Sign In</button>
+            </div>
+
+            <div class="auth-divider"><span>or verify via linked ANH Dashboard</span></div>
+
+            <button type="button" class="btn btn-secondary btn-full" id="btnUaAnh2faVerify">
+              Verify via ANH Dashboard (2FA Site)
+            </button>
+            <button type="button" class="btn-text-link" id="btnBackToDpgLoginFrom2fa" style="margin-top:8px;">&larr; Back to Password Sign In</button>
+          </form>
+
           <form id="dpgForgotForm" class="auth-form hidden">
             <div class="auth-step-note">Reset your DPGNotes password using your verified account email OTP.</div>
             <label class="auth-label" for="dpgForgotIdentifier">DPGNotes Email or Student / Employee ID</label>
