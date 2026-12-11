@@ -102,11 +102,12 @@ def create_app(config_class=None):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
-            "script-src 'self' 'unsafe-inline'; "
+            "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://pagead2.googlesyndication.com https://partner.googleadservices.com https://tpc.googlesyndication.com https://www.googletagservices.com https://www.google.com https://adservice.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://fundingchoicesmessages.google.com; "
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-            "font-src 'self' https://fonts.gstatic.com; "
-            "img-src 'self' data: https:; "
-            "connect-src 'self';"
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: blob: https:; "
+            "frame-src 'self' https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://www.google.com https://fundingchoicesmessages.google.com; "
+            "connect-src 'self' https://pagead2.googlesyndication.com https://googleads.g.doubleclick.net https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://fundingchoicesmessages.google.com https://csi.gstatic.com;"
         )
         if request.path.startswith("/api/dpgnotes/") or request.path.startswith("/api/live-audit/") or request.path == "/analyze":
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -324,12 +325,34 @@ def create_app(config_class=None):
                 return send_from_directory(folder, filename, mimetype="text/html")
         return _render_http_error(404, "Resource not found", "NotFound")
 
+    @app.route("/ads.txt")
+    @limiter.exempt
+    def ads_txt():
+        """Authorized Digital Sellers declaration for Google AdSense."""
+        for candidate in (
+            os.path.join(app.root_path, "ads.txt"),
+            os.path.join(app.root_path, "static", "ads.txt"),
+        ):
+            if os.path.isfile(candidate):
+                with open(candidate, "r", encoding="utf-8") as fh:
+                    return Response(fh.read().strip() + "\n", mimetype="text/plain")
+        return Response(
+            "google.com, pub-5515547448097504, DIRECT, f08c47fec0942fa0\n",
+            mimetype="text/plain",
+        )
+
     @app.route("/robots.txt")
+    @limiter.exempt
     def robots_txt():
-        """Search engine crawling instructions for Google Search Console."""
+        """Search engine and AdSense crawler instructions."""
         content = (
+            "User-agent: Google-adstxt\n"
+            "Allow: /\n\n"
+            "User-agent: Mediapartners-Google\n"
+            "Allow: /\n\n"
             "User-agent: *\n"
             "Allow: /\n"
+            "Allow: /ads.txt\n"
             "Disallow: /api/\n"
             "Sitemap: https://ai-advance-url-analyzer.vercel.app/sitemap.xml\n"
         )
