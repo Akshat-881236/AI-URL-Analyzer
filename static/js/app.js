@@ -1117,7 +1117,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const dpgAuthModal = document.getElementById("dpgAuthModal");
   const planUpgradeModal = document.getElementById("planUpgradeModal");
 
-  const openDpgAuthModal = () => { updateQuotaAndAuthUI(); dpgAuthModal?.classList.remove("hidden"); };
+  const openDpgAuthModal = () => { resetUa2faView(); updateQuotaAndAuthUI(); dpgAuthModal?.classList.remove("hidden"); };
   const openPlanUpgradeModal = () => { updateQuotaAndAuthUI(); refreshDpgAccountAndSync(); planUpgradeModal?.classList.remove("hidden"); };
 
   btnDpgAuth?.addEventListener("click", openDpgAuthModal);
@@ -1130,7 +1130,7 @@ document.addEventListener("DOMContentLoaded", () => {
     dpgAuthModal?.classList.add("hidden");
     openPlanUpgradeModal();
   });
-  document.getElementById("btnCloseDpgAuth")?.addEventListener("click", () => dpgAuthModal?.classList.add("hidden"));
+  document.getElementById("btnCloseDpgAuth")?.addEventListener("click", () => { resetUa2faView(); dpgAuthModal?.classList.add("hidden"); });
   document.getElementById("btnClosePlanModal")?.addEventListener("click", () => planUpgradeModal?.classList.add("hidden"));
   document.getElementById("btnCloseQuotaExceeded")?.addEventListener("click", () => document.getElementById("quotaExceededModal")?.classList.add("hidden"));
   document.getElementById("btnQeDismiss")?.addEventListener("click", () => document.getElementById("quotaExceededModal")?.classList.add("hidden"));
@@ -1146,7 +1146,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // SSO Popup Login
   document.getElementById("btnDpgSsoPopup")?.addEventListener("click", () => {
     const webBase = dpgConfigCache.dpgnotes_web_base || "https://dpgnotes.web.app";
-    const ssoUrl = `${webBase}/auth-layer.html?sso_app=ai-url-analyzer&sso_origin=${encodeURIComponent(window.location.origin)}`;
+    const ssoUrl = `${webBase}/auth-layer.html?sso_app=ai-url-analyzer&sso_origin=${encodeURIComponent(window.location.origin)}&v=${Date.now()}`;
     const popup = window.open(ssoUrl, "dpgnotes_sso", "width=520,height=680,menubar=no,toolbar=no");
     if (!popup) {
       CustomModal.alert("Popup Blocked", "Please allow popups for this site to sign in with DPGNotes, or enter your DPGNotes email and password directly.");
@@ -1218,17 +1218,27 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       if (data.requires2fa) {
+        const allowAnh2fa = data.anh2faEnabled !== false && Boolean(data.challengeId && data.challengeSecret);
         pendingUa2faState = {
           twoFactorToken: data.twoFactorToken,
           uid: data.uid,
           email: data.email,
-          challengeId: data.challengeId,
-          challengeSecret: data.challengeSecret
+          challengeId: data.challengeId || "",
+          challengeSecret: data.challengeSecret || "",
+          anh2faEnabled: allowAnh2fa
         };
         document.getElementById("dpgLoginForm")?.classList.add("hidden");
         document.getElementById("dpgLogin2faForm")?.classList.remove("hidden");
         const emLbl = document.getElementById("dpg2faEmailLabel");
         if (emLbl) emLbl.textContent = data.email || "your DPGNotes account";
+        const anhBtn = document.getElementById("btnUaAnh2faVerify");
+        if (anhBtn) {
+          anhBtn.classList.toggle("hidden", !allowAnh2fa);
+          const div = anhBtn.previousElementSibling;
+          if (div && div.classList.contains("auth-divider")) {
+            div.classList.toggle("hidden", !allowAnh2fa);
+          }
+        }
         const stEl = document.getElementById("dpg2faStatus");
         if (stEl) {
           stEl.className = "auth-error-msg success";

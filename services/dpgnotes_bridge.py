@@ -658,32 +658,34 @@ def _handle_local_fallback(
         fb_ref_tok = fb_data.get("refreshToken", "")
         _, u_doc = _fs_get_doc(f"users/{uid}", fb_id_tok)
         two_fa_enabled = (u_doc or {}).get("twoFactorEnabled") is not False
+        anh_2fa_enabled = (u_doc or {}).get("anh2faEnabled") is not False
         if two_fa_enabled:
             import secrets as _secrets
             now_ms = int(time.time() * 1000)
-            challenge_id = f"anh2fa_{hex(int(time.time()))[2:]}_{_secrets.token_hex(4)}"
-            challenge_secret = _secrets.token_hex(16)
-            try:
-                requests.patch(
-                    f"{FIRESTORE_DOC_BASE}/anh_2fa_challenges/{urllib.parse.quote(challenge_id)}",
-                    json={
-                        "fields": {
-                            "challengeId": _to_fs_value(challenge_id),
-                            "challengeSecret": _to_fs_value(challenge_secret),
-                            "dpgUid": _to_fs_value(uid),
-                            "email": _to_fs_value(resolved_email.lower()),
-                            "appName": _to_fs_value("AI URL Analyzer"),
-                            "deviceInfo": _to_fs_value("AI URL Analyzer Web"),
-                            "status": _to_fs_value("pending"),
-                            "createdAt": _to_fs_value(now_ms),
-                            "expiresAt": _to_fs_value(now_ms + 300000),
-                        }
-                    },
-                    headers={"Authorization": f"Bearer {fb_id_tok}"},
-                    timeout=8,
-                )
-            except Exception:
-                pass
+            challenge_id = f"anh2fa_{hex(int(time.time()))[2:]}_{_secrets.token_hex(4)}" if anh_2fa_enabled else ""
+            challenge_secret = _secrets.token_hex(16) if anh_2fa_enabled else ""
+            if anh_2fa_enabled:
+                try:
+                    requests.patch(
+                        f"{FIRESTORE_DOC_BASE}/anh_2fa_challenges/{urllib.parse.quote(challenge_id)}",
+                        json={
+                            "fields": {
+                                "challengeId": _to_fs_value(challenge_id),
+                                "challengeSecret": _to_fs_value(challenge_secret),
+                                "dpgUid": _to_fs_value(uid),
+                                "email": _to_fs_value(resolved_email.lower()),
+                                "appName": _to_fs_value("AI URL Analyzer"),
+                                "deviceInfo": _to_fs_value("AI URL Analyzer Web"),
+                                "status": _to_fs_value("pending"),
+                                "createdAt": _to_fs_value(now_ms),
+                                "expiresAt": _to_fs_value(now_ms + 300000),
+                            }
+                        },
+                        headers={"Authorization": f"Bearer {fb_id_tok}"},
+                        timeout=8,
+                    )
+                except Exception:
+                    pass
             try:
                 requests.post(
                     f"{DPGNOTES_API_BASE}/api/auth/send-otp",
@@ -704,13 +706,18 @@ def _handle_local_fallback(
             return 200, {
                 "success": True,
                 "requires2fa": True,
+                "anh2faEnabled": anh_2fa_enabled,
                 "uid": uid,
                 "email": resolved_email.lower(),
                 "challengeId": challenge_id,
                 "challengeSecret": challenge_secret,
                 "twoFactorToken": two_fa_token,
-                "twoFactorMethods": ["email_otp", "anh_dashboard"],
-                "message": "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP or verify via ANH Dashboard.",
+                "twoFactorMethods": ["email_otp", "anh_dashboard"] if anh_2fa_enabled else ["email_otp"],
+                "message": (
+                    "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP or verify via ANH Dashboard."
+                    if anh_2fa_enabled
+                    else "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP sent to your inbox."
+                ),
             }
 
         user_obj, quota_obj, audits, token = _build_profile_from_auth_and_fs(
