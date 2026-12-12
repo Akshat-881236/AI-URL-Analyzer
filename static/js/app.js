@@ -1218,6 +1218,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       if (data.requires2fa) {
+        const allowOtp = data.emailOtpEnabled !== false;
         const allowAnh2fa = data.anh2faEnabled !== false && Boolean(data.challengeId && data.challengeSecret);
         pendingUa2faState = {
           twoFactorToken: data.twoFactorToken,
@@ -1225,24 +1226,37 @@ document.addEventListener("DOMContentLoaded", () => {
           email: data.email,
           challengeId: data.challengeId || "",
           challengeSecret: data.challengeSecret || "",
+          emailOtpEnabled: allowOtp,
           anh2faEnabled: allowAnh2fa
         };
         document.getElementById("dpgLoginForm")?.classList.add("hidden");
         document.getElementById("dpgLogin2faForm")?.classList.remove("hidden");
-        const emLbl = document.getElementById("dpg2faEmailLabel");
-        if (emLbl) emLbl.textContent = data.email || "your DPGNotes account";
+        const otpSec = document.getElementById("uaEmailOtpSection");
+        if (otpSec) otpSec.classList.toggle("hidden", !allowOtp);
+        const otpInp = document.getElementById("dpg2faOtpInput");
+        if (otpInp) otpInp.required = allowOtp;
+        const divEl = document.getElementById("ua2faDivider");
+        if (divEl) divEl.classList.toggle("hidden", !(allowOtp && allowAnh2fa));
         const anhBtn = document.getElementById("btnUaAnh2faVerify");
-        if (anhBtn) {
-          anhBtn.classList.toggle("hidden", !allowAnh2fa);
-          const div = anhBtn.previousElementSibling;
-          if (div && div.classList.contains("auth-divider")) {
-            div.classList.toggle("hidden", !allowAnh2fa);
+        if (anhBtn) anhBtn.classList.toggle("hidden", !allowAnh2fa);
+        const noteEl = document.getElementById("dpg2faNoteText");
+        if (noteEl) {
+          const safeEmail = String(data.email || "your DPGNotes account").replace(/</g, "&lt;");
+          if (allowOtp && allowAnh2fa) {
+            noteEl.innerHTML = `Two-Factor Verification required for <strong id="dpg2faEmailLabel">${safeEmail}</strong>. Enter the 6-digit DPGNotes OTP (triggered from AI URL Analyzer) or verify via ANH Dashboard.`;
+          } else if (allowOtp) {
+            noteEl.innerHTML = `Email OTP 2FA enabled for <strong id="dpg2faEmailLabel">${safeEmail}</strong>. Enter the 6-digit DPGNotes code triggered from AI URL Analyzer.`;
+          } else {
+            noteEl.innerHTML = `ANH Dashboard 2FA enabled for <strong id="dpg2faEmailLabel">${safeEmail}</strong>. Click below to approve this AI URL Analyzer sign-in on ANH Dashboard.`;
           }
+        } else {
+          const emLbl = document.getElementById("dpg2faEmailLabel");
+          if (emLbl) emLbl.textContent = data.email || "your DPGNotes account";
         }
         const stEl = document.getElementById("dpg2faStatus");
         if (stEl) {
           stEl.className = "auth-error-msg success";
-          stEl.textContent = data.message || "Enter the 6-digit Email OTP or approve via ANH Dashboard.";
+          stEl.textContent = data.message || "Complete Two-Factor Verification below to sign in.";
           stEl.classList.remove("hidden");
         }
         return;
@@ -1384,7 +1398,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     const otpRes = await dpgProxyFetch("api/auth/send-otp", {
       method: "POST",
-      body: JSON.stringify({ email: resolvedRecoveryEmail, purpose: "recovery", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+      body: JSON.stringify({ email: resolvedRecoveryEmail, purpose: "recovery", sourceApp: "AI URL Analyzer", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })
     });
     if (!otpRes.ok || !otpRes.data.success) {
       if (stEl) stEl.textContent = otpRes.data?.error || "Could not send verification OTP.";

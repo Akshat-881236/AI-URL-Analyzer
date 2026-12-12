@@ -657,9 +657,10 @@ def _handle_local_fallback(
         fb_id_tok = fb_data.get("idToken", "")
         fb_ref_tok = fb_data.get("refreshToken", "")
         _, u_doc = _fs_get_doc(f"users/{uid}", fb_id_tok)
-        two_fa_enabled = (u_doc or {}).get("twoFactorEnabled") is not False
+        email_otp_enabled = (u_doc or {}).get("twoFactorEnabled") is not False
         anh_2fa_enabled = (u_doc or {}).get("anh2faEnabled") is not False
-        if two_fa_enabled:
+        requires_2fa = email_otp_enabled or anh_2fa_enabled
+        if requires_2fa:
             import secrets as _secrets
             now_ms = int(time.time() * 1000)
             challenge_id = f"anh2fa_{hex(int(time.time()))[2:]}_{_secrets.token_hex(4)}" if anh_2fa_enabled else ""
@@ -686,14 +687,15 @@ def _handle_local_fallback(
                     )
                 except Exception:
                     pass
-            try:
-                requests.post(
-                    f"{DPGNOTES_API_BASE}/api/auth/send-otp",
-                    json={"email": resolved_email.lower(), "purpose": "2fa"},
-                    timeout=8,
-                )
-            except Exception:
-                pass
+            if email_otp_enabled:
+                try:
+                    requests.post(
+                        f"{DPGNOTES_API_BASE}/api/auth/send-otp",
+                        json={"email": resolved_email.lower(), "purpose": "2fa", "sourceApp": "AI URL Analyzer"},
+                        timeout=8,
+                    )
+                except Exception:
+                    pass
             two_fa_token = issue_2fa_pending_token({
                 "uid": uid,
                 "email": resolved_email.lower(),
@@ -703,21 +705,25 @@ def _handle_local_fallback(
                 "challengeId": challenge_id,
                 "challengeSecret": challenge_secret,
             })
+            methods = (["email_otp"] if email_otp_enabled else []) + (["anh_dashboard"] if anh_2fa_enabled else [])
+            if email_otp_enabled and anh_2fa_enabled:
+                msg_2fa = "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP (triggered from AI URL Analyzer) or verify via ANH Dashboard."
+            elif email_otp_enabled:
+                msg_2fa = "Email OTP Two-Factor Verification is enabled. Enter the 6-digit code sent for AI URL Analyzer."
+            else:
+                msg_2fa = "ANH Dashboard 2FA is enabled. Click 'Verify via ANH Dashboard (2FA Site)' to approve this AI URL Analyzer sign-in."
             return 200, {
                 "success": True,
                 "requires2fa": True,
+                "emailOtpEnabled": email_otp_enabled,
                 "anh2faEnabled": anh_2fa_enabled,
                 "uid": uid,
                 "email": resolved_email.lower(),
                 "challengeId": challenge_id,
                 "challengeSecret": challenge_secret,
                 "twoFactorToken": two_fa_token,
-                "twoFactorMethods": ["email_otp", "anh_dashboard"] if anh_2fa_enabled else ["email_otp"],
-                "message": (
-                    "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP or verify via ANH Dashboard."
-                    if anh_2fa_enabled
-                    else "Two-Factor Authentication is enabled. Enter the 6-digit Email OTP sent to your inbox."
-                ),
+                "twoFactorMethods": methods,
+                "message": msg_2fa,
             }
 
         user_obj, quota_obj, audits, token = _build_profile_from_auth_and_fs(
@@ -821,7 +827,7 @@ def _handle_local_fallback(
         try:
             r = requests.post(
                 f"{DPGNOTES_API_BASE}/api/auth/send-otp",
-                json={"email": pending.get("email", ""), "purpose": "2fa"},
+                json={"email": pending.get("email", ""), "purpose": "2fa", "sourceApp": "AI URL Analyzer"},
                 timeout=10,
             )
             jd = r.json() if r.text else {}

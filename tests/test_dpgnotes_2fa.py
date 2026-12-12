@@ -102,3 +102,71 @@ def test_fallback_verify_2fa_via_anh_dashboard_challenge(mock_fs_get, mock_audit
     assert body["success"] is True
     assert body["token"].startswith("ua2.")
     assert body["user"]["uid"] == "dpg_u1"
+
+
+@patch("services.dpgnotes_bridge.requests.post")
+@patch("services.dpgnotes_bridge.requests.patch")
+@patch("services.dpgnotes_bridge._fs_get_doc")
+def test_fallback_login_enforces_anh_only_2fa(mock_fs_get, mock_patch, mock_post):
+    from services.dpgnotes_bridge import _handle_local_fallback
+
+    fb_signin_resp = MagicMock(ok=True)
+    fb_signin_resp.json.return_value = {
+        "localId": "dpg_u2",
+        "email": "anhonly@dpgnotes.app",
+        "idToken": "fb_id_tok",
+        "refreshToken": "fb_ref_tok",
+        "displayName": "Anh Only",
+    }
+    mock_post.return_value = fb_signin_resp
+    mock_patch.return_value = MagicMock(ok=True)
+    mock_fs_get.return_value = (200, {"uid": "dpg_u2", "twoFactorEnabled": False, "anh2faEnabled": True})
+
+    status, body = _handle_local_fallback(
+        "POST",
+        "api/url-analyzer/auth/login",
+        {"identifier": "anhonly@dpgnotes.app", "password": "secret"},
+        None,
+        None,
+    )
+    assert status == 200
+    assert body["requires2fa"] is True
+    assert body["emailOtpEnabled"] is False
+    assert body["anh2faEnabled"] is True
+    assert body["twoFactorMethods"] == ["anh_dashboard"]
+    assert mock_post.call_count == 1  # only Identity Toolkit, send-otp not called
+
+
+@patch("services.dpgnotes_bridge.requests.post")
+@patch("services.dpgnotes_bridge._fs_get_doc")
+def test_fallback_login_enforces_otp_only_with_source_app(mock_fs_get, mock_post):
+    from services.dpgnotes_bridge import _handle_local_fallback
+
+    fb_signin_resp = MagicMock(ok=True)
+    fb_signin_resp.json.return_value = {
+        "localId": "dpg_u3",
+        "email": "otponly@dpgnotes.app",
+        "idToken": "fb_id_tok",
+        "refreshToken": "fb_ref_tok",
+        "displayName": "Otp Only",
+    }
+    otp_resp = MagicMock(ok=True)
+    otp_resp.json.return_value = {"success": True}
+    mock_post.side_effect = [fb_signin_resp, otp_resp]
+    mock_fs_get.return_value = (200, {"uid": "dpg_u3", "twoFactorEnabled": True, "anh2faEnabled": False})
+
+    status, body = _handle_local_fallback(
+        "POST",
+        "api/url-analyzer/auth/login",
+        {"identifier": "otponly@dpgnotes.app", "password": "secret"},
+        None,
+        None,
+    )
+    assert status == 200
+    assert body["requires2fa"] is True
+    assert body["emailOtpEnabled"] is True
+    assert body["anh2faEnabled"] is False
+    assert body["twoFactorMethods"] == ["email_otp"]
+    sent_json = mock_post.call_args_list[1].kwargs["json"]
+    assert sent_json["sourceApp"] == "AI URL Analyzer"
+
