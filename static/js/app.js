@@ -1348,11 +1348,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (ok && data.success) {
         resetUa2faView();
         await completeDpgLoginSuccess(data);
-      } else if (status === 403 || status === 410 || data.denied) {
+      } else if (status === 401 || status === 403 || status === 404 || status === 410 || data.denied) {
         if (pendingUa2faTimer) { clearInterval(pendingUa2faTimer); pendingUa2faTimer = null; }
         if (stEl) {
           stEl.className = "auth-error-msg";
-          stEl.textContent = data.error || "Sign-in request was denied or expired.";
+          stEl.textContent = data.error || "2FA session expired or was denied. Please sign in again.";
           stEl.classList.remove("hidden");
         }
       }
