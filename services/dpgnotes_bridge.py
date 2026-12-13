@@ -691,7 +691,7 @@ def _handle_local_fallback(
                 try:
                     requests.post(
                         f"{DPGNOTES_API_BASE}/api/auth/send-otp",
-                        json={"email": resolved_email.lower(), "purpose": "2fa", "sourceApp": "AI URL Analyzer"},
+                        json={"email": resolved_email.lower(), "purpose": "2fa", "sourceApp": "AI URL Analyzer", "anh2faEnabled": anh_2fa_enabled},
                         timeout=8,
                     )
                 except Exception:
